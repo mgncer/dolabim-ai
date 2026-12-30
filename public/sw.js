@@ -1,10 +1,11 @@
-const APP_CACHE = 'dolabim-app-shell-v1.1';
+const APP_CACHE = 'dolabim-app-shell-v1.2';
 const PROTECTED_CACHES = new Set([APP_CACHE, 'dolabim-ai-onnx-models-v1']);
 
 const SCOPE_PATH = new URL(self.registration.scope).pathname.replace(/\/$/, '');
 const withScope = (path) => `${SCOPE_PATH}${path.startsWith('/') ? path : `/${path}`}`;
 const ROOT_URL = `${SCOPE_PATH}/`;
 const INDEX_URL = withScope('/index.html');
+const SW_ASSETS_URL = withScope('/sw-assets.json');
 
 const STATIC_PRECACHE_PATHS = [
   '/',
@@ -57,20 +58,35 @@ self.addEventListener('install', (event) => {
     caches
       .open(APP_CACHE)
       .then(async (cache) => {
-        // Fetch index.html first so we can precache Vite's hashed JS/CSS bundles on first visit
         let discoveredAssets = [];
         try {
           const indexRes = await fetch(new Request(INDEX_URL, { cache: 'reload' }));
           if (isCacheableResponse(indexRes)) {
             const htmlText = await indexRes.clone().text();
             discoveredAssets = extractAssetUrlsFromHtml(htmlText);
-            await cache.put(INDEX_URL, indexRes);
+            await cache.put(INDEX_URL, indexRes.clone());
+            await cache.put(ROOT_URL, indexRes);
           }
         } catch {
           // Ignore network errors during install
         }
 
-        const allUrls = Array.from(new Set([...STATIC_PRECACHE_URLS, ...discoveredAssets]));
+        let lazyChunkAssets = [];
+        try {
+          const manifestRes = await fetch(new Request(SW_ASSETS_URL, { cache: 'reload' }));
+          if (isCacheableResponse(manifestRes)) {
+            const parsed = await manifestRes.json();
+            if (Array.isArray(parsed?.assets)) {
+              lazyChunkAssets = parsed.assets.map((p) => withScope(p));
+            }
+          }
+        } catch {
+          // Optional manifest
+        }
+
+        const allUrls = Array.from(
+          new Set([...STATIC_PRECACHE_URLS, ...discoveredAssets, ...lazyChunkAssets]),
+        );
         await Promise.allSettled(
           allUrls.map((url) =>
             fetch(new Request(url, { cache: 'reload' }))
@@ -114,12 +130,17 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (isCacheableResponse(response)) {
             const clone = response.clone();
-            event.waitUntil(caches.open(APP_CACHE).then((cache) => cache.put(INDEX_URL, clone)));
+            event.waitUntil(
+              caches.open(APP_CACHE).then(async (cache) => {
+                await cache.put(INDEX_URL, clone.clone());
+                await cache.put(ROOT_URL, clone);
+              }),
+            );
           }
           return response;
         })
         .catch(async () => {
-          const cached = await caches.match(INDEX_URL);
+          const cached = (await caches.match(INDEX_URL)) ?? (await caches.match(ROOT_URL));
           return cached ?? Response.error();
         }),
     );

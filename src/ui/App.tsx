@@ -17,6 +17,11 @@ const ProfileBackupView = lazy(() =>
     default: m.ProfileBackupView,
   })),
 );
+const OnboardingDialog = lazy(() =>
+  import('./features/onboarding/OnboardingDialog.tsx').then((m) => ({
+    default: m.OnboardingDialog,
+  })),
+);
 
 const TabLoadingFallback: React.FC = () => (
   <div
@@ -30,6 +35,9 @@ const TabLoadingFallback: React.FC = () => (
 
 export const App: React.FC = () => {
   const initialize = useWardrobeStore((s) => s.initialize);
+  const initialized = useWardrobeStore((s) => s.initialized);
+  const onboardingDismissed = useWardrobeStore((s) => s.onboardingDismissed);
+  const setOnboardingDismissed = useWardrobeStore((s) => s.setOnboardingDismissed);
   const [activeTab, setActiveTab] = useState<NavTab>('wardrobe');
 
   useEffect(() => {
@@ -38,7 +46,13 @@ export const App: React.FC = () => {
 
   return (
     <AppShell activeTab={activeTab} onSelectTab={setActiveTab}>
-      {activeTab === 'wardrobe' && <WardrobeView />}
+      {activeTab === 'wardrobe' && (
+        <WardrobeView
+          onOpenStudio={() => setActiveTab('studio')}
+          onOpenAdvisor={() => setActiveTab('advisor')}
+          onOpenAnalytics={() => setActiveTab('analytics')}
+        />
+      )}
       {activeTab !== 'wardrobe' && (
         <Suspense fallback={<TabLoadingFallback />}>
           {activeTab === 'profile' && <ProfileBackupView />}
@@ -47,6 +61,15 @@ export const App: React.FC = () => {
             <AdvisorView onOpenStudio={() => setActiveTab('studio')} />
           )}
           {activeTab === 'analytics' && <AnalyticsView />}
+        </Suspense>
+      )}
+
+      {initialized && !onboardingDismissed && (
+        <Suspense fallback={null}>
+          <OnboardingDialog
+            open={!onboardingDismissed}
+            onComplete={() => void setOnboardingDismissed(true)}
+          />
         </Suspense>
       )}
     </AppShell>

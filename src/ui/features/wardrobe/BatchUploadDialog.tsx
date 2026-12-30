@@ -317,7 +317,7 @@ export const BatchUploadDialog: React.FC<BatchUploadDialogProps> = ({
     <EditorialDialog
       open={open}
       title="Fotoğraf Ekle & Hızlı Etiketle"
-      subtitle="Tekli veya toplu yükleme · Baskın renk CIE LAB ile otomatik önerilir"
+      subtitle="Tekli veya toplu yükleme · Baskın renk otomatik algılanır"
       onClose={resetAndClose}
       maxWidthClass="max-w-4xl"
       lightDismiss={items.length === 0}
@@ -355,7 +355,7 @@ export const BatchUploadDialog: React.FC<BatchUploadDialogProps> = ({
       <div className="flex flex-col gap-5">
         {/* Fotoğraf rehberi (beyaz kıyafet ipucu dahil) */}
         <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas-editorial)] px-4 py-3 text-xs leading-relaxed text-[var(--ink-secondary)]">
-          <strong className="text-[var(--ink-primary)]">Çekim Rehberi:</strong> Kıyafetinizi düz ışıkta tepeden veya askıda çekin. Özellikle <strong>beyaz ve krem</strong> parçalarda koyu/zıt renkli bir zemin kullanın. Arka planı kuyrukta tek tıkla yerel ONNX modeliyle silebilir, gerektiğinde <strong>Sil / Geri Getir</strong> fırçasıyla düzeltebilirsiniz. Orijinal fotoğrafınız her zaman korunur.
+          <strong className="text-[var(--ink-primary)]">Çekim Rehberi:</strong> Kıyafetinizi düz ışıkta tepeden veya askıda çekin. Özellikle <strong>beyaz ve krem</strong> parçalarda koyu/zıt renkli bir zemin kullanın. Arka planı cihaz içinde ücretsiz yapay zekâ ile tek tıkla silebilir, gerektiğinde <strong>Sil / Geri Getir</strong> fırçasıyla düzeltebilirsiniz. Orijinal fotoğrafınız her zaman korunur.
         </div>
 
         {error && (
@@ -411,7 +411,7 @@ export const BatchUploadDialog: React.FC<BatchUploadDialogProps> = ({
             Fotoğrafları buraya sürükleyip bırakın
           </p>
           <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-            Tek seferde 20–50 parça seçebilirsiniz (IndexedDB&apos;de güvenle saklanır)
+            Tek seferde 20–50 parça seçebilirsiniz (yalnızca bu cihazda güvenle saklanır)
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
             <button
@@ -488,13 +488,13 @@ export const BatchUploadDialog: React.FC<BatchUploadDialogProps> = ({
                     key={s}
                     type="button"
                     onClick={() => toggleDefaultSeason(s)}
-                    className={`min-h-[32px] rounded-full border px-2.5 text-[11px] font-medium cursor-pointer ${
+                    className={`min-h-[34px] rounded-full border px-2.5 text-[11px] font-medium cursor-pointer ${
                       defaultSeasons.includes(s)
                         ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white'
                         : 'border-[var(--border-hairline)] bg-white text-[var(--ink-secondary)]'
                     }`}
                   >
-                    {SEASON_LABELS[s].slice(0, 3)}
+                    {SEASON_LABELS[s]}
                   </button>
                 ))}
               </div>

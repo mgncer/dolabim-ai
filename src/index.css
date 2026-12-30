@@ -5,11 +5,11 @@
   --bg-studio-pure: #FFFFFF;
   --bg-contrast-check: #1E2024;
   --ink-primary: #18181B;
-  --ink-secondary: #52525B;
-  --ink-muted: #71717A;
+  --ink-secondary: #484851;
+  --ink-muted: #5C5C66;
   --border-hairline: #E7E5E0;
   --accent-primary: #1E293B;
-  --accent-warm: #8C6D46;
+  --accent-warm: #785A34;
 
   --font-editorial: 'Newsreader', Georgia, Cambria, 'Times New Roman', serif;
   --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -58,6 +58,11 @@
 }
 
 /* Native <dialog> modal scroll containment (Modern Web Guidance) */
+html:has(dialog[open]),
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+
 dialog:modal {
   overscroll-behavior: contain;
   margin: auto;
@@ -136,9 +141,8 @@ dialog::backdrop {
 
 /* Dokunmatik cihazlarda tüm etkileşimli öğeler en az 44px (WCAG 2.5.5 / Apple HIG) */
 @media (pointer: coarse) {
-  button:not(.tap-auto),
+  button:not(.tap-auto):not([role='switch']),
   select,
-  [role='switch'],
   input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']) {
     min-height: 44px;
   }

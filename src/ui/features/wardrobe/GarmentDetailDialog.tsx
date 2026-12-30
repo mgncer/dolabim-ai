@@ -1,5 +1,5 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { Archive, ArchiveRestore, Heart, Scissors, Trash2 } from 'lucide-react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Archive, ArchiveRestore, Droplets, Heart, Scissors, Trash2 } from 'lucide-react';
 import {
   ARCHIVE_REASON_LABELS,
   CATEGORY_LABELS,
@@ -29,6 +29,8 @@ import {
   type ScenarioTag,
   type SeasonTag,
 } from '../../../core/domain/garment.ts';
+import { estimateGarmentCleanliness } from '../../../core/services/laundryEstimator.ts';
+import { getLocalDateString } from '../../../core/services/wearLogRules.ts';
 import { BlobImage } from '../../components/BlobImage.tsx';
 import { EditorialDialog } from '../../components/EditorialDialog.tsx';
 import { uow, useWardrobeStore } from '../../state/useWardrobeStore.ts';
@@ -53,6 +55,12 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
   onDelete,
 }) => {
   const saveGarmentCutout = useWardrobeStore((s) => s.saveGarmentCutout);
+  const wearLogs = useWardrobeStore((s) => s.wearLogs);
+  const weather = useWardrobeStore((s) => s.weatherSnapshot);
+  const weatherHistoryByDate = useWardrobeStore((s) => s.weatherHistoryByDate);
+  const lastWashedByGarmentId = useWardrobeStore((s) => s.lastWashedByGarmentId);
+  const markGarmentWashed = useWardrobeStore((s) => s.markGarmentWashed);
+  const moveGarmentToLaundry = useWardrobeStore((s) => s.moveGarmentToLaundry);
   const [draft, setDraft] = useState<Garment | null>(garment);
   const [previewBg, setPreviewBg] = useState<PreviewBg>('white');
   const [showOriginal, setShowOriginal] = useState(false);
@@ -81,6 +89,20 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
       setDraft(null);
     }
   }, [garment]);
+
+  const cleanliness = useMemo(
+    () =>
+      draft
+        ? estimateGarmentCleanliness(draft, {
+            wearLogs,
+            lastWashedByGarmentId,
+            weatherHistoryByDate,
+            todayWeather: weather,
+            todayDate: getLocalDateString(),
+          })
+        : null,
+    [draft, wearLogs, lastWashedByGarmentId, weatherHistoryByDate, weather],
+  );
 
   if (!draft) return null;
 
@@ -203,19 +225,19 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
   return (
     <>
       <EditorialDialog
-        open={Boolean(garment)}
+        open={Boolean(garment) && !cutoutOpen && !confirmDeleteOpen}
         title={draft.name || 'Parça Detayı'}
         subtitle={`${CATEGORY_LABELS[draft.category]} · ${COLOR_PALETTE[draft.primaryColor].label}${draft.isSeedCatalog ? ' · Örnek Katalog' : ''}`}
         onClose={onClose}
         maxWidthClass="max-w-4xl"
         footer={
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={handleQuickArchiveToggle}
                 disabled={saving}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-white px-3.5 text-sm font-medium text-[var(--ink-primary)] hover:bg-[#F3F1EC] transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-white px-3 text-xs sm:text-sm font-medium text-[var(--ink-primary)] hover:bg-[#F3F1EC] transition-colors cursor-pointer disabled:opacity-50"
               >
                 {draft.lifecycleStatus === 'archived' ? (
                   <>
@@ -234,18 +256,18 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
                 onClick={() => setConfirmDeleteOpen(true)}
                 disabled={saving}
                 aria-label="Parçayı kalıcı olarak sil"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-[#9B2C2C] hover:bg-[#FDF2F2] transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-[#9B2C2C] hover:bg-[#FDF2F2] transition-colors cursor-pointer disabled:opacity-50"
               >
                 <Trash2 className="h-4 w-4" />
                 <span className="hidden sm:inline">Sil</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex min-h-[44px] items-center rounded-lg px-4 text-sm font-medium text-[var(--ink-secondary)] hover:bg-[#F3F1EC] transition-colors cursor-pointer"
+                className="inline-flex min-h-[44px] items-center rounded-lg px-3.5 text-xs sm:text-sm font-medium text-[var(--ink-secondary)] hover:bg-[#F3F1EC] transition-colors cursor-pointer"
               >
                 Vazgeç
               </button>
@@ -253,7 +275,7 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
                 type="button"
                 onClick={handleSave}
                 disabled={saving}
-                className="inline-flex min-h-[44px] items-center rounded-lg bg-[var(--accent-primary)] px-5 text-sm font-medium text-white hover:opacity-92 transition-opacity cursor-pointer disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center rounded-lg bg-[var(--accent-primary)] px-4 sm:px-5 text-xs sm:text-sm font-medium text-white hover:opacity-92 transition-opacity cursor-pointer disabled:opacity-50"
               >
                 {saving ? 'Kaydediliyor...' : 'Kaydet'}
               </button>
@@ -262,9 +284,9 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
         }
       >
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-          {/* Sol: Şeffaflık Kontrol Önizlemesi */}
+          {/* Sol: Şeffaflık Kontrol Önizlemesi & Temizlik Durumu */}
           <div className="md:col-span-5 flex flex-col gap-3">
-            <div className={`relative aspect-[3/4] w-full rounded-lg flex items-center justify-center p-5 transition-colors ${bgClass}`}>
+            <div className={`relative aspect-[3/4] max-h-[36dvh] md:max-h-none w-full rounded-lg flex items-center justify-center p-4 sm:p-5 transition-colors ${bgClass}`}>
               <BlobImage
                 blobId={showOriginal ? draft.originalImageBlobId : draft.processedImageBlobId}
                 alt={draft.name}
@@ -275,7 +297,7 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
                 onClick={() => setDraft({ ...draft, isFavorite: !draft.isFavorite })}
                 aria-label={draft.isFavorite ? 'Favorilerden çıkar' : 'Favorilere ekle'}
                 aria-pressed={draft.isFavorite}
-                className={`absolute top-2.5 right-2.5 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/90 border border-black/10 transition-colors cursor-pointer ${
+                className={`absolute top-2.5 right-2.5 inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/90 border border-black/10 transition-colors cursor-pointer ${
                   draft.isFavorite ? 'text-[var(--accent-warm)]' : 'text-[var(--ink-secondary)]'
                 }`}
               >
@@ -297,7 +319,7 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
                     type="button"
                     onClick={() => setPreviewBg(key)}
                     aria-pressed={previewBg === key}
-                    className={`min-h-[34px] rounded-md px-3 text-xs font-medium transition-colors cursor-pointer ${
+                    className={`min-h-9 rounded-md px-3 text-xs font-medium transition-colors cursor-pointer ${
                       previewBg === key
                         ? 'bg-white text-[var(--ink-primary)] shadow-xs'
                         : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -322,11 +344,74 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
             <button
               type="button"
               onClick={() => void openCutoutStudio()}
-              className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-primary)] bg-white px-4 text-xs sm:text-sm font-medium text-[var(--accent-primary)] hover:bg-[#F3F5F8] transition-colors cursor-pointer"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-primary)] bg-white px-4 text-xs sm:text-sm font-medium text-[var(--accent-primary)] hover:bg-[#F3F5F8] transition-colors cursor-pointer"
             >
               <Scissors className="h-4 w-4" />
               Arka Planı Temizle / Düzenle
             </button>
+
+            {cleanliness && (
+              <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas-editorial)] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-primary)]">
+                    <Droplets className="h-3.5 w-3.5 text-[var(--accent-warm)]" />
+                    {cleanliness.careMode === 'wash' ? 'Kirlilik & Yıkama Tahmini' : 'Bakım & Havalandırma'}
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      cleanliness.level === 'needs_wash' || cleanliness.level === 'in_laundry'
+                        ? 'bg-[#FDF2F2] text-[#8B2626]'
+                        : cleanliness.level === 'wash_soon'
+                          ? 'bg-[#FBF6EE] text-[#6E502A]'
+                          : 'bg-[#F2F6F3] text-[#1F5C3F]'
+                    }`}
+                  >
+                    {cleanliness.badgeLabel} · %{cleanliness.soilPercent}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[#E5E3DC] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      cleanliness.soilPercent >= 85
+                        ? 'bg-[#9B2C2C]'
+                        : cleanliness.soilPercent >= 55
+                          ? 'bg-[var(--accent-warm)]'
+                          : 'bg-[#2E6F4E]'
+                    }`}
+                    style={{ width: `${cleanliness.soilPercent}%` }}
+                  />
+                </div>
+                <p className="text-[11px] leading-snug text-[var(--ink-secondary)]">
+                  {cleanliness.reason}
+                </p>
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {draft.condition !== 'laundry' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraft({ ...draft, condition: 'laundry' });
+                        void moveGarmentToLaundry(draft.id);
+                      }}
+                      className="inline-flex min-h-9 flex-1 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-white px-2.5 text-xs font-medium text-[var(--ink-secondary)] hover:bg-[#F3F1EC] cursor-pointer"
+                    >
+                      Kirli Sepetine Al
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (draft.condition === 'laundry') {
+                        setDraft({ ...draft, condition: 'good' });
+                      }
+                      void markGarmentWashed(draft.id);
+                    }}
+                    className="inline-flex min-h-9 flex-1 items-center justify-center rounded-md bg-[var(--accent-primary)] px-2.5 text-xs font-medium text-white cursor-pointer"
+                  >
+                    {cleanliness.careMode === 'wash' ? 'Yıkandı İşaretle' : 'Bakım Yapıldı'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <p className="text-[11px] leading-relaxed text-[var(--ink-muted)]">
               Beyaz ve açık renkli parçalarda kesim kenarlarını <strong>Koyu</strong> veya <strong>Dama</strong> zeminde kontrol edebilirsiniz. Orijinal fotoğrafınız her zaman ayrı saklanır.

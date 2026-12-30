@@ -6,21 +6,28 @@ import {
   LIFECYCLE_LABELS,
   type Garment,
 } from '../../../core/domain/garment.ts';
+import type { GarmentCleanlinessEstimate } from '../../../core/services/laundryEstimator.ts';
 import { BlobImage } from '../../components/BlobImage.tsx';
 
 interface GarmentTileProps {
   garment: Garment;
+  cleanliness?: GarmentCleanlinessEstimate;
   onOpen: (garment: Garment) => void;
   onToggleFavorite: (id: string) => void;
 }
 
 export const GarmentTile: React.FC<GarmentTileProps> = ({
   garment,
+  cleanliness,
   onOpen,
   onToggleFavorite,
 }) => {
   const showMutedStatus = garment.lifecycleStatus !== 'active';
   const showConditionNote = garment.condition !== 'good';
+  const showCleanlinessAlert =
+    !showConditionNote &&
+    cleanliness !== undefined &&
+    (cleanliness.level === 'needs_wash' || cleanliness.level === 'wash_soon');
 
   return (
     <article className="group flex flex-col min-w-0">
@@ -44,23 +51,27 @@ export const GarmentTile: React.FC<GarmentTileProps> = ({
             e.stopPropagation();
             onToggleFavorite(garment.id);
           }}
-          aria-label={garment.isFavorite ? `${garment.name} favorilerden çıkar` : `${garment.name} favorilere ekle`}
+          aria-label={
+            garment.isFavorite
+              ? `${garment.name} favorilerden çıkar`
+              : `${garment.name} favorilere ekle`
+          }
           aria-pressed={garment.isFavorite}
-          className={`absolute top-1.5 right-1.5 inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors cursor-pointer ${
+          className={`absolute top-1.5 right-1.5 inline-flex h-11 w-11 items-center justify-center rounded-full transition-opacity transition-colors cursor-pointer ${
             garment.isFavorite
               ? 'text-[var(--accent-warm)]'
-              : 'text-[var(--ink-muted)]/60 hover:text-[var(--ink-primary)] sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100'
+              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] sm:opacity-45 sm:group-hover:opacity-100 focus-visible:opacity-100'
           }`}
         >
           <Heart className="h-4 w-4" fill={garment.isFavorite ? 'currentColor' : 'none'} />
         </button>
       </div>
 
-      <div className="pt-2.5 flex items-start justify-between gap-2 min-w-0">
+      <div className="pt-2 flex items-start justify-between gap-2 min-w-0">
         <button
           type="button"
           onClick={() => onOpen(garment)}
-          className="text-left min-w-0 flex-1 cursor-pointer"
+          className="text-left min-w-0 flex-1 min-h-11 py-0.5 cursor-pointer"
         >
           <h2 className="text-[13px] sm:text-sm font-medium text-[var(--ink-primary)] leading-snug line-clamp-2">
             {garment.name}
@@ -78,7 +89,23 @@ export const GarmentTile: React.FC<GarmentTileProps> = ({
             {showConditionNote && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>{CONDITION_LABELS[garment.condition]}</span>
+                <span className="text-[#8B2626] font-medium">
+                  {CONDITION_LABELS[garment.condition]}
+                </span>
+              </>
+            )}
+            {showCleanlinessAlert && cleanliness && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span
+                  className={
+                    cleanliness.level === 'needs_wash'
+                      ? 'text-[#8B2626] font-medium'
+                      : 'text-[var(--accent-warm)] font-medium'
+                  }
+                >
+                  {cleanliness.badgeLabel}
+                </span>
               </>
             )}
           </p>
@@ -87,7 +114,7 @@ export const GarmentTile: React.FC<GarmentTileProps> = ({
         <span
           title={`Renk: ${garment.primaryColorHex}`}
           aria-hidden="true"
-          className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
+          className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
           style={{ backgroundColor: garment.primaryColorHex }}
         />
       </div>

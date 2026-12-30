@@ -1013,7 +1013,7 @@ export const AnalyticsView: React.FC = () => {
             </h2>
             {analytics.costPerWearLeaderboard.length === 0 ? (
               <p className="mt-2 text-sm text-[var(--ink-muted)]">
-                İsteğe bağlı alış fiyatını Gardırop detayında girip en az 1 giyim kaydı eklediğinizde giyim başı maliyet burada hesaplanır.
+                İsteğe bağlı alış fiyatını Dolap sekmesinde parça detayına girip en az 1 giyim kaydı eklediğinizde giyim başı maliyet burada hesaplanır.
               </p>
             ) : (
               <div className="mt-3 overflow-x-auto">
@@ -1143,7 +1143,7 @@ export const AnalyticsView: React.FC = () => {
                 {culling.insufficientDataMessage}
               </p>
               <p className="text-xs text-[var(--ink-muted)]">
-                İlk günden dolabını sadeleştirmek istersen yukarıdaki &ldquo;İlk Gün Hızlı Tarama&rdquo; akışını başlatabilirsin.
+                İlk günden dolabınızı sadeleştirmek dilerseniz yukarıdaki &ldquo;İlk Gün Hızlı Tarama&rdquo; akışını başlatabilirsiniz.
               </p>
             </div>
           ) : (

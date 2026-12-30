@@ -1,9 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Cpu, Download, Database, RotateCcw, Trash2, Upload } from 'lucide-react';
+import {
+  BookOpen,
+  Cpu,
+  Database,
+  Download,
+  RotateCcw,
+  Share,
+  Smartphone,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import type { BackupImportMode, BackupManifest } from '../../../core/domain/backup.ts';
 import type { ModelCacheStatus, SegmentationModelId } from '../../../core/ports/segmentationPort.ts';
 import { sharedSegmenter } from '../../../adapters/vision/onnxSegmenterAdapter.ts';
 import { EditorialDialog } from '../../components/EditorialDialog.tsx';
+import { useInstallPrompt } from '../onboarding/useInstallPrompt.ts';
 import { useWardrobeStore } from '../../state/useWardrobeStore.ts';
 import { StyleProfileSection } from './StyleProfileSection.tsx';
 
@@ -27,12 +38,15 @@ function triggerDownload(blob: Blob, filename: string): void {
 export const ProfileBackupView: React.FC = () => {
   const summary = useWardrobeStore((s) => s.storageSummary);
   const garments = useWardrobeStore((s) => s.garments);
+  const lastBackupAt = useWardrobeStore((s) => s.lastBackupAt);
+  const setOnboardingDismissed = useWardrobeStore((s) => s.setOnboardingDismissed);
   const exportBackup = useWardrobeStore((s) => s.exportBackup);
   const inspectBackup = useWardrobeStore((s) => s.inspectBackup);
   const importBackup = useWardrobeStore((s) => s.importBackup);
   const removeSeedItems = useWardrobeStore((s) => s.removeSeedItems);
   const reloadSeedItems = useWardrobeStore((s) => s.reloadSeedItems);
   const resetAllData = useWardrobeStore((s) => s.resetAllData);
+  const install = useInstallPrompt();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
@@ -71,6 +85,14 @@ export const ProfileBackupView: React.FC = () => {
   };
 
   const seedCount = garments.filter((g) => g.isSeedCatalog).length;
+  const customCount = garments.length - seedCount;
+  const allSeedLoaded = seedCount >= 12;
+
+  const daysSinceBackup = lastBackupAt
+    ? Math.max(0, Math.floor((Date.now() - new Date(lastBackupAt).getTime()) / 86_400_000))
+    : null;
+  const shouldRemindBackup =
+    customCount > 0 && (daysSinceBackup === null || daysSinceBackup >= 30);
 
   const handleExport = async () => {
     setBusy(true);
@@ -121,13 +143,23 @@ export const ProfileBackupView: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-6 max-w-3xl pb-12">
-      <header className="border-b border-[var(--border-hairline)] pb-5">
-        <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ink-muted)]">
-          Cihaz İçi Yönetim
-        </p>
-        <h1 className="mt-1 font-editorial text-[clamp(1.85rem,1.4rem+1.8vw,2.75rem)] font-medium leading-none text-[var(--ink-primary)]">
-          Profil &amp; Yedekleme
-        </h1>
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[var(--border-hairline)] pb-5">
+        <div>
+          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+            Cihaz İçi Yönetim
+          </p>
+          <h1 className="mt-1 font-editorial text-[clamp(1.85rem,1.4rem+1.8vw,2.75rem)] font-medium leading-none text-[var(--ink-primary)]">
+            Profil &amp; Yedekleme
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => void setOnboardingDismissed(false)}
+          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-white px-3.5 text-xs sm:text-sm font-medium text-[var(--ink-primary)] hover:bg-[#F3F1EC] cursor-pointer"
+        >
+          <BookOpen className="h-4 w-4 text-[var(--accent-warm)]" />
+          Başlangıç Rehberi
+        </button>
       </header>
 
       {error && (
@@ -139,14 +171,52 @@ export const ProfileBackupView: React.FC = () => {
       {/* Kişisel Stil & Vücut Profili */}
       <StyleProfileSection />
 
+      {/* Uygulama Kurulumu (PWA) */}
+      <section className="rounded-xl border border-[var(--border-hairline)] bg-white p-5 flex flex-col gap-3">
+        <div className="flex items-center gap-2 text-sm font-medium text-[var(--ink-primary)]">
+          <Smartphone className="h-4 w-4 text-[var(--accent-warm)]" />
+          <h2>Ana Ekrana Uygulama Kurulumu (Çevrimdışı Çalışır)</h2>
+        </div>
+        {install.isStandalone || install.installedJustNow ? (
+          <p className="text-xs text-[#1F6A4A] font-medium">
+            Dolabım AI cihazınızda uygulama olarak kurulu ve çevrimdışı kullanıma hazır.
+          </p>
+        ) : install.canPromptNative ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+              Telefonunuzda veya bilgisayarınızda tarayıcı sekmesi olmadan tam ekran açmak için yükleyebilirsiniz.
+            </p>
+            <button
+              type="button"
+              onClick={() => void install.triggerInstall()}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] px-4 text-xs sm:text-sm font-medium text-white cursor-pointer"
+            >
+              <Download className="h-4 w-4" />
+              Uygulamayı Yükle
+            </button>
+          </div>
+        ) : install.isIosSafari ? (
+          <p className="text-xs leading-relaxed text-[var(--ink-secondary)] flex items-start gap-2">
+            <Share className="h-4 w-4 shrink-0 mt-0.5 text-[var(--accent-primary)]" />
+            <span>
+              iPhone/iPad&apos;de Safari alt çubuğundaki <strong>Paylaş</strong> simgesine dokunup <strong>&ldquo;Ana Ekrana Ekle&rdquo;</strong> seçeneğini seçin.
+            </span>
+          </p>
+        ) : (
+          <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+            Tarayıcınızın adres çubuğundaki <strong>Uygulamayı Yükle</strong> simgesiyle veya menüdeki <strong>&ldquo;Ana ekrana ekle&rdquo;</strong> seçeneğiyle tam ekran kurabilirsiniz.
+          </p>
+        )}
+      </section>
+
       {/* Yerel Depolama Özeti */}
       <section className="rounded-xl border border-[var(--border-hairline)] bg-white p-5">
         <div className="flex items-center gap-2 text-sm font-medium text-[var(--ink-primary)]">
           <Database className="h-4 w-4 text-[var(--ink-secondary)]" />
-          <h2>IndexedDB Yerel Depolama Özeti</h2>
+          <h2>Cihaz Hafızası Özeti</h2>
         </div>
         <p className="mt-1 text-xs text-[var(--ink-muted)]">
-          Tüm fotoğraflar ve kayıtlar yalnızca bu tarayıcıda tutulur; buluta veya ücretli bir API&apos;ye gönderilmez.
+          Tüm fotoğraflar ve kayıtlar yalnızca bu cihazın tarayıcı hafızasında tutulur; hiçbir sunucuya gönderilmez.
         </p>
 
         <dl className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-4 border-t border-[var(--border-hairline)] pt-4 tabular-nums">
@@ -159,7 +229,7 @@ export const ProfileBackupView: React.FC = () => {
             <dd className="mt-0.5 text-xl font-medium text-[var(--ink-primary)]">{summary.archivedCount}</dd>
           </div>
           <div>
-            <dt className="text-[11px] text-[var(--ink-muted)]">Görsel Blob</dt>
+            <dt className="text-[11px] text-[var(--ink-muted)]">Kayıtlı Görsel</dt>
             <dd className="mt-0.5 text-xl font-medium text-[var(--ink-primary)]">{summary.blobCount}</dd>
           </div>
           <div>
@@ -171,12 +241,12 @@ export const ProfileBackupView: React.FC = () => {
         </dl>
       </section>
 
-      {/* Yerel AI Segmentasyon Modelleri (Cache API) */}
+      {/* Arka Plan Silme Modelleri */}
       <section className="rounded-xl border border-[var(--border-hairline)] bg-white p-5 flex flex-col gap-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-medium text-[var(--ink-primary)]">
             <Cpu className="h-4 w-4 text-[var(--ink-secondary)]" />
-            <h2>Yerel AI Segmentasyon Modelleri (Cache API)</h2>
+            <h2>Arka Plan Silme Modelleri (Çevrimdışı Önbellek)</h2>
           </div>
           {modelStatuses.some((m) => m.cached) && (
             <button
@@ -190,7 +260,7 @@ export const ProfileBackupView: React.FC = () => {
           )}
         </div>
         <p className="text-xs text-[var(--ink-muted)]">
-          Modeller yalnızca ilk arka plan silme işleminde tarayıcınıza indirilir ve çevrimdışı kullanım için yerel önbellekte saklanır.
+          Yapay zekâ kesim modelleri yalnızca ilk arka plan silme işleminde cihazınıza indirilir ve sonrasında internet olmadan da çalışır.
         </p>
         <ul className="divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
           {modelStatuses.map((m) => (
@@ -198,19 +268,19 @@ export const ProfileBackupView: React.FC = () => {
               <div>
                 <p className="font-medium text-[var(--ink-primary)]">{m.label}</p>
                 <p className="text-[var(--ink-muted)]">
-                  Lisans: {m.license} · Tahmini boyut: ~{m.approxSizeMB} MB
+                  İndirme boyutu: ~{m.approxSizeMB} MB
                 </p>
               </div>
               <div className="flex items-center gap-3">
                 <span className={`tabular-nums font-medium ${m.cached ? 'text-[#1F6A4A]' : 'text-[var(--ink-muted)]'}`}>
-                  {m.cached ? `Önbellekte (${formatBytes(m.sizeBytes)})` : 'Henüz indirilmedi'}
+                  {m.cached ? `Hazır (${formatBytes(m.sizeBytes)})` : 'Henüz indirilmedi'}
                 </span>
                 {m.cached && (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void handleClearModel(m.modelId)}
-                    className="rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[#F3F1EC] cursor-pointer"
+                    className="min-h-9 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[#F3F1EC] cursor-pointer"
                   >
                     Sil
                   </button>
@@ -228,8 +298,20 @@ export const ProfileBackupView: React.FC = () => {
             Fotoğraflar Dahil Tek Dosya Yedek (.dolabim.zip)
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
-            Kıyafet verileriniz, kombinleriniz ve orijinal/şeffaf PNG görselleriniz tek bir ZIP dosyasında dışa aktarılır. Cihaz değiştirirken veya verileri sıfırlamadan önce yedek alabilirsiniz.
+            Kıyafet verileriniz, kombinleriniz ve orijinal/şeffaf görselleriniz tek bir ZIP dosyasında dışa aktarılır. Cihaz değiştirirken veya tarayıcı verisini temizlemeden önce yedek alabilirsiniz.
           </p>
+          {lastBackupAt ? (
+            <p className="mt-1.5 text-xs text-[var(--ink-secondary)]">
+              Son yedek tarihi:{' '}
+              <strong>{new Date(lastBackupAt).toLocaleDateString('tr-TR')}</strong>
+              {daysSinceBackup !== null && daysSinceBackup > 0 ? ` (${daysSinceBackup} gün önce)` : ' (bugün)'}
+            </p>
+          ) : null}
+          {shouldRemindBackup && (
+            <p className="mt-2 rounded-lg border border-[#E5D5BE] bg-[#FBF6EE] px-3 py-2 text-xs text-[#6E502A]">
+              Kendi eklediğiniz {customCount} parça yalnızca bu cihazda saklanıyor. Veri kaybı yaşamamak için 30 günde bir <strong>Tam Yedek İndir</strong> ile yedek almanız önerilir.
+            </p>
+          )}
         </div>
 
         <input
@@ -281,12 +363,12 @@ export const ProfileBackupView: React.FC = () => {
         <div className="flex flex-wrap gap-2.5">
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || allSeedLoaded}
             onClick={() => void reloadSeedItems()}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-white px-4 text-sm font-medium text-[var(--ink-primary)] hover:bg-[#F3F1EC] cursor-pointer disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-white px-4 text-sm font-medium text-[var(--ink-primary)] hover:bg-[#F3F1EC] cursor-pointer disabled:opacity-50 disabled:cursor-default"
           >
             <RotateCcw className="h-4 w-4" />
-            12 Parçalık Kataloğu Yükle
+            {allSeedLoaded ? '12 Parçalık Katalog Yüklü' : '12 Parçalık Kataloğu Yükle'}
           </button>
 
           {seedCount > 0 && (
@@ -411,7 +493,7 @@ export const ProfileBackupView: React.FC = () => {
       <EditorialDialog
         open={confirmResetOpen}
         title="Tüm yerel verileri temizle?"
-        subtitle="Bu işlem IndexedDB içindeki tüm kıyafetleri ve fotoğrafları siler."
+        subtitle="Bu işlem bu cihazdaki tüm kıyafetleri, kombinleri ve fotoğrafları siler."
         onClose={() => setConfirmResetOpen(false)}
         maxWidthClass="max-w-md"
         footer={

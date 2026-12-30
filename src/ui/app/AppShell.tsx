@@ -85,9 +85,9 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
         </nav>
 
         <div className="mt-auto pt-6 border-t border-[var(--border-hairline)] text-[11px] leading-relaxed text-[var(--ink-muted)]">
-          Verileriniz yalnızca tarayıcınızdaki <strong>IndexedDB</strong> alanında saklanır.
+          Verileriniz yalnızca <strong>bu cihazın tarayıcı hafızasında</strong> saklanır.
           <br />
-          PWA · v1.1
+          PWA · v1.2
         </div>
       </aside>
 
@@ -99,7 +99,7 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
             Dolabım AI
           </span>
           <span className="text-[11px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">
-            v1.1
+            v1.2
           </span>
         </header>
 

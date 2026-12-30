@@ -609,8 +609,8 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
   return (
     <EditorialDialog
       open={open}
-      title={`Kesim Stüdyosu — ${title}`}
-      subtitle="Yerel AI arka plan silme · Tahribatsız Sil/Geri Getir fırçası · Orijinal fotoğraf korunur"
+      title="Kesim Stüdyosu"
+      subtitle={`${title} · Cihaz içi arka plan silme ve Sil/Geri Getir maske fırçası`}
       onClose={safeClose}
       maxWidthClass="max-w-5xl"
       lightDismiss={false}
@@ -652,14 +652,14 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
             <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">
               <label className="sr-only" htmlFor="seg-model-select">
-                Segmentasyon modeli
+                Arka plan silme kalitesi
               </label>
               <select
                 id="seg-model-select"
                 value={modelId}
                 disabled={running}
                 onChange={(e) => setModelId(e.target.value as SegmentationModelId)}
-                className="min-h-[42px] flex-1 sm:flex-none rounded-lg border border-[var(--border-hairline)] bg-white px-3 text-xs sm:text-sm text-[var(--ink-primary)]"
+                className="min-h-11 flex-1 sm:flex-none rounded-lg border border-[var(--border-hairline)] bg-white px-3 text-xs sm:text-sm text-[var(--ink-primary)]"
               >
                 {SEGMENTATION_MODEL_ORDER.map((id) => (
                   <option key={id} value={id}>
@@ -673,7 +673,7 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
               type="button"
               disabled={running || !frameSize.w}
               onClick={() => void handleRunAutoSegmentation()}
-              className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] px-4 text-xs sm:text-sm font-medium text-white hover:opacity-92 cursor-pointer disabled:opacity-50"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] px-4 text-xs sm:text-sm font-medium text-white hover:opacity-92 cursor-pointer disabled:opacity-50"
             >
               <Sparkles className="h-4 w-4" />
               {running ? 'İşleniyor...' : 'Arka Planı Otomatik Sil'}
@@ -693,23 +693,25 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
                 Beyaz tişört, düğme ve açık desenler için <strong>açık</strong>; kemer, çanta sapı veya kol altı gibi kasıtlı iç boşluklar için <strong>kapalı</strong> tutun.
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={preserveInterior}
-              aria-label="İç detay koruma"
-              disabled={running}
-              onClick={() => handleToggleInterior(!preserveInterior)}
-              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
-                preserveInterior ? 'bg-[var(--accent-primary)]' : 'bg-[#D6D3CB]'
-              }`}
-            >
-              <span
-                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                  preserveInterior ? 'translate-x-6' : 'translate-x-1'
+            <div className="flex items-center min-h-11">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={preserveInterior}
+                aria-label="İç detay koruma"
+                disabled={running}
+                onClick={() => handleToggleInterior(!preserveInterior)}
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
+                  preserveInterior ? 'bg-[var(--accent-primary)]' : 'bg-[#D6D3CB]'
                 }`}
-              />
-            </button>
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                    preserveInterior ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
 
           {progress && (
@@ -1006,7 +1008,7 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
                 type="button"
                 disabled={running || saving || !frameSize.w}
                 onClick={() => void handleAutoAlign()}
-                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#D4C3A8] bg-[#FBF6EE] px-3 text-xs font-medium text-[#5B4323] hover:bg-[#F5EBD9] cursor-pointer disabled:opacity-40"
+                className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-[#D4C3A8] bg-[#FBF6EE] px-3 text-xs font-medium text-[#5B4323] hover:bg-[#F5EBD9] cursor-pointer disabled:opacity-40"
               >
                 <AlignCenterVertical className="h-3.5 w-3.5" />
                 Otomatik Hizala (Eğim Düzelt)
@@ -1107,7 +1109,7 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
             </div>
 
             <p className="text-[11px] leading-relaxed text-[var(--ink-muted)]">
-              Not: Yalnızca seçilen piksellerin saydamlığı değişir; katlanmış veya görünmeyen kısımlar uydurulmaz. Orijinal fotoğraf IndexedDB&apos;de değişmeden korunur.
+              Not: Yalnızca seçilen piksellerin saydamlığı değişir; katlanmış veya görünmeyen kısımlar uydurulmaz. Orijinal fotoğrafınız cihaz hafızasında değişmeden korunur.
             </p>
           </aside>
         </div>

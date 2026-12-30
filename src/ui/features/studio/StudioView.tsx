@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarCheck,
+  Check,
   ChevronsDown,
   ChevronsUp,
   Download,
@@ -105,6 +106,7 @@ export const StudioView: React.FC = () => {
   const [pickerCategory, setPickerCategory] = useState<GarmentCategory | 'all'>('all');
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [mobilePickerOpen, setMobilePickerOpen] = useState(false);
+  const [pendingPickerIds, setPendingPickerIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [studioError, setStudioError] = useState<string | null>(null);
   const [wearConfirmNotice, setWearConfirmNotice] = useState<string | null>(null);
@@ -212,7 +214,7 @@ export const StudioView: React.FC = () => {
   };
 
   const handleAddGarment = (garment: Garment) => {
-    // Prevent adding duplicate identical piece silently; allow if user clicks explicitly
+    // Prevent adding duplicate identical piece silently; select existing layer if already on canvas
     const already = layers.find((l) => l.garmentId === garment.id);
     if (already) {
       setSelectedLayerId(already.layerId);
@@ -224,6 +226,44 @@ export const StudioView: React.FC = () => {
     commitLayers(next);
     setSelectedLayerId(newLayer.layerId);
     setStudioError(null);
+  };
+
+  const openMultiPicker = () => {
+    setPendingPickerIds([]);
+    setMobilePickerOpen(true);
+  };
+
+  const togglePendingPickerItem = (garmentId: string) => {
+    if (layers.some((l) => l.garmentId === garmentId)) return;
+    setPendingPickerIds((prev) =>
+      prev.includes(garmentId) ? prev.filter((id) => id !== garmentId) : [...prev, garmentId],
+    );
+  };
+
+  const handleCommitPendingPicker = () => {
+    if (pendingPickerIds.length === 0) {
+      setMobilePickerOpen(false);
+      return;
+    }
+    const wasEmpty = layers.length === 0;
+    let working = [...layers];
+    let lastAddedId: string | null = null;
+    for (const id of pendingPickerIds) {
+      if (working.some((l) => l.garmentId === id)) continue;
+      const g = garmentMap.get(id);
+      if (!g) continue;
+      const newLayer = createLayerForGarment(g, working);
+      working.push(newLayer);
+      lastAddedId = newLayer.layerId;
+    }
+    if (wasEmpty && working.length >= 2) {
+      const tpl: LayoutTemplateId = working.length >= 5 ? 'winter_layered' : 'vertical_editorial';
+      working = applyLayoutTemplate(working, garmentMap, tpl);
+    }
+    commitLayers(working);
+    if (lastAddedId) setSelectedLayerId(lastAddedId);
+    setStudioError(null);
+    setPendingPickerIds([]);
     setMobilePickerOpen(false);
   };
 
@@ -478,7 +518,7 @@ export const StudioView: React.FC = () => {
       <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-4">
         <div>
           <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ink-muted)]">
-            Birleşik Beyaz Tuval
+            Beyaz Kombin Tuvali
           </p>
           <div className="mt-1 flex items-baseline gap-3">
             <h1 className="font-editorial text-[clamp(1.85rem,1.4rem+1.8vw,2.75rem)] font-medium leading-none text-[var(--ink-primary)]">
@@ -631,7 +671,7 @@ export const StudioView: React.FC = () => {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setMobilePickerOpen(true)}
+                  onClick={openMultiPicker}
                   className="lg:hidden inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 text-xs font-medium text-white cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -665,14 +705,23 @@ export const StudioView: React.FC = () => {
               {showSilhouette && <SilhouetteGuideSvg />}
 
               {layers.length === 0 && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center pointer-events-none">
+                <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
                   <Layers className="h-7 w-7 text-[var(--ink-muted)]/60" />
                   <p className="mt-2 font-editorial text-lg text-[var(--ink-primary)]">
                     Temiz beyaz kombin tuvali
                   </p>
                   <p className="mt-1 text-xs text-[var(--ink-muted)] max-w-xs">
-                    Parçaları ekleyin; sürükleyip boyutlandırın veya tek tık şablonlarla 5+ katmanı oranlı dizin.
+                    Birden fazla parçayı tek seferde seçip ekleyin; sürükleyip boyutlandırın veya şablonlarla otomatik dizin.
                   </p>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={openMultiPicker}
+                    className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent-primary)] px-4 text-xs sm:text-sm font-medium text-white hover:opacity-92 cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Parça Seç ve Ekle
+                  </button>
                 </div>
               )}
 
@@ -1134,20 +1183,53 @@ export const StudioView: React.FC = () => {
         </div>
       </EditorialDialog>
 
-      {/* Mobil Parça Seçici Diyaloğu */}
+      {/* Çoklu Seçim Destekli Parça Seçici Diyaloğu */}
       <EditorialDialog
         open={mobilePickerOpen}
         title="Tuvale Parça Ekle"
-        subtitle={`${pickerGarments.length} aktif parça`}
-        onClose={() => setMobilePickerOpen(false)}
-        maxWidthClass="max-w-lg"
+        subtitle="Birden fazla parçaya dokunup tek seferde tuvale ekleyebilirsiniz"
+        onClose={() => {
+          setPendingPickerIds([]);
+          setMobilePickerOpen(false);
+        }}
+        maxWidthClass="max-w-xl"
+        footer={
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+              {pendingPickerIds.length > 0
+                ? `${pendingPickerIds.length} parça seçildi`
+                : `${pickerGarments.length} aktif parça`}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingPickerIds([]);
+                  setMobilePickerOpen(false);
+                }}
+                className="inline-flex min-h-11 items-center rounded-lg px-3.5 text-sm font-medium text-[var(--ink-secondary)] hover:bg-[#F3F1EC] cursor-pointer"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                disabled={pendingPickerIds.length === 0}
+                onClick={handleCommitPendingPicker}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-4 text-sm font-medium text-white hover:opacity-92 disabled:opacity-40 cursor-pointer"
+              >
+                <Check className="h-4 w-4" />
+                Seçilenleri Ekle ({pendingPickerIds.length})
+              </button>
+            </div>
+          </div>
+        }
       >
         <div className="flex flex-col gap-3">
           <select
-            aria-label="Mobil parça kategorisi"
+            aria-label="Parça kategorisi"
             value={pickerCategory}
             onChange={(e) => setPickerCategory(e.target.value as GarmentCategory | 'all')}
-            className="min-h-[42px] rounded-lg border border-[var(--border-hairline)] bg-white px-3 text-sm"
+            className="min-h-11 rounded-lg border border-[var(--border-hairline)] bg-white px-3 text-sm"
           >
             <option value="all">Tüm Aktif Parçalar</option>
             {CATEGORY_ORDER.map((c) => (
@@ -1157,26 +1239,49 @@ export const StudioView: React.FC = () => {
             ))}
           </select>
 
-          <div className="grid grid-cols-3 gap-2.5">
-            {pickerGarments.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => handleAddGarment(g)}
-                className="flex flex-col items-center rounded-lg border border-[var(--border-hairline)] bg-white p-2 cursor-pointer"
-              >
-                <div className="aspect-[3/4] w-full flex items-center justify-center">
-                  <BlobImage
-                    blobId={g.processedImageBlobId}
-                    alt={g.name}
-                    className="max-h-full max-w-full object-contain"
-                  />
-                </div>
-                <span className="mt-1 text-[10px] text-center leading-tight line-clamp-2">
-                  {g.name}
-                </span>
-              </button>
-            ))}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            {pickerGarments.map((g) => {
+              const alreadyOnCanvas = layers.some((l) => l.garmentId === g.id);
+              const selected = pendingPickerIds.includes(g.id);
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  disabled={alreadyOnCanvas}
+                  aria-pressed={selected || alreadyOnCanvas}
+                  onClick={() => togglePendingPickerItem(g.id)}
+                  className={`relative flex flex-col items-center rounded-lg border p-2.5 text-center transition-colors cursor-pointer disabled:cursor-default ${
+                    alreadyOnCanvas
+                      ? 'border-[var(--border-hairline)] bg-[#F5F4F0] opacity-65'
+                      : selected
+                        ? 'border-[var(--accent-primary)] bg-[#F1F3F6] ring-1 ring-[var(--accent-primary)]'
+                        : 'border-[var(--border-hairline)] bg-white hover:border-[var(--ink-primary)]'
+                  }`}
+                >
+                  {(selected || alreadyOnCanvas) && (
+                    <span
+                      className={`absolute top-1.5 right-1.5 inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                        alreadyOnCanvas
+                          ? 'bg-[#E5E3DC] text-[var(--ink-secondary)]'
+                          : 'bg-[var(--accent-primary)] text-white h-5 w-5 p-0'
+                      }`}
+                    >
+                      {alreadyOnCanvas ? 'Tuvalde' : <Check className="h-3 w-3" />}
+                    </span>
+                  )}
+                  <div className="aspect-[3/4] w-full flex items-center justify-center">
+                    <BlobImage
+                      blobId={g.processedImageBlobId}
+                      alt={g.name}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                  <span className="mt-1.5 text-[11px] font-medium text-[var(--ink-primary)] leading-snug line-clamp-2">
+                    {g.name}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </EditorialDialog>

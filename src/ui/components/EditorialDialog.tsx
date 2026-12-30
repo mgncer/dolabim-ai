@@ -23,6 +23,8 @@ export function EditorialDialog({
   footer,
 }: EditorialDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
   const pressedOutsideRef = useRef(false);
   const titleId = useId();
 
@@ -45,7 +47,9 @@ export function EditorialDialog({
 
     const handleClose = () => {
       dialog.returnValue = '';
-      onClose();
+      if (openRef.current) {
+        onClose();
+      }
     };
 
     const handleCancel = (event: Event) => {
@@ -90,13 +94,13 @@ export function EditorialDialog({
       }}
     >
       <div className="flex flex-col max-h-[92dvh] bg-[var(--bg-studio-pure)]">
-        <header className="flex items-start justify-between gap-4 px-5 py-4 border-b border-[var(--border-hairline)] shrink-0">
+        <header className="flex items-start justify-between gap-3 px-5 py-3.5 border-b border-[var(--border-hairline)] shrink-0">
           <div className="min-w-0">
-            <h1 id={titleId} className="font-editorial text-xl sm:text-2xl font-medium text-[var(--ink-primary)] truncate">
+            <h1 id={titleId} className="font-editorial text-lg sm:text-2xl font-medium leading-snug text-[var(--ink-primary)] line-clamp-2 break-words">
               {title}
             </h1>
             {subtitle && (
-              <p className="mt-0.5 text-xs sm:text-sm text-[var(--ink-muted)]">
+              <p className="mt-0.5 text-xs sm:text-sm text-[var(--ink-muted)] line-clamp-2">
                 {subtitle}
               </p>
             )}
@@ -105,7 +109,7 @@ export function EditorialDialog({
             type="button"
             onClick={onClose}
             aria-label="Kapat"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[#F3F1EC] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[#F3F1EC] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>

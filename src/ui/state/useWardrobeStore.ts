@@ -33,7 +33,21 @@ import {
 import {
   checkWearLogDuplicate,
   createWearLogEntry,
+  getLocalDateString,
 } from '../../core/services/wearLogRules.ts';
+import {
+  isWetWeather,
+  TURKEY_CITY_PRESETS,
+  type DailyWeatherHistoryEntry,
+  type DailyWeatherSnapshot,
+} from '../../core/services/weatherRules.ts';
+import {
+  createManualWeatherSnapshot,
+  fetchOpenMeteoDailyWeather,
+  requestBrowserCoordinates,
+  resolveNearestCityLabel,
+  type WeatherLocationSelection,
+} from '../../adapters/weather/openMeteoAdapter.ts';
 import { BlobUrlCache } from '../../adapters/storage/blobUrlCache.ts';
 import {
   removeSeedCatalog,
@@ -44,6 +58,22 @@ import {
 import { createDolabimDb } from '../../adapters/storage/db.ts';
 import { createIndexedDbRepositories } from '../../adapters/storage/indexedDbRepos.ts';
 import type { BackupPort } from '../../core/ports/backupPort.ts';
+
+const META_WEATHER_SNAPSHOT = 'weather.snapshot.v1';
+const META_WEATHER_LOCATION = 'weather.location.v1';
+const META_WEATHER_HISTORY = 'weather.history.v1';
+const META_LAUNDRY_LAST_WASHED = 'laundry.lastWashed.v1';
+const META_ONBOARDING_DISMISSED = 'onboarding.dismissed.v1';
+const META_LAST_BACKUP_AT = 'backup.lastExportedAt.v1';
+
+function safeParseJson<T>(raw: string | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 const db = createDolabimDb();
 export const uow = createIndexedDbRepositories(db);
@@ -137,12 +167,33 @@ interface WardrobeStoreState {
   filter: WardrobeFilterState;
   notice: string | null;
 
+  weatherSnapshot: DailyWeatherSnapshot | null;
+  weatherLoading: boolean;
+  weatherError: string | null;
+  weatherHistoryByDate: Record<string, DailyWeatherHistoryEntry>;
+  lastWashedByGarmentId: Record<string, string>;
+  onboardingDismissed: boolean;
+  lastBackupAt: string | null;
+
   initialize: () => Promise<void>;
   refresh: () => Promise<void>;
   setFilter: (partial: Partial<WardrobeFilterState>) => void;
   resetFilters: () => void;
   clearNotice: () => void;
   clearError: () => void;
+
+  fetchWeatherForCity: (cityId: string) => Promise<void>;
+  fetchWeatherFromGps: () => Promise<void>;
+  setManualWeather: (input: {
+    locationLabel: string;
+    temperatureC: number;
+    isRainy: boolean;
+  }) => Promise<void>;
+  clearWeather: () => Promise<void>;
+
+  markGarmentWashed: (garmentId: string) => Promise<void>;
+  moveGarmentToLaundry: (garmentId: string) => Promise<void>;
+  setOnboardingDismissed: (dismissed: boolean) => Promise<void>;
 
   addGarmentBundles: (bundles: AddGarmentBundle[]) => Promise<Garment[]>;
   updateGarment: (garment: Garment) => Promise<void>;
@@ -197,12 +248,34 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
   filter: { ...INITIAL_WARDROBE_FILTER },
   notice: null,
 
+  weatherSnapshot: null,
+  weatherLoading: false,
+  weatherError: null,
+  weatherHistoryByDate: {},
+  lastWashedByGarmentId: {},
+  onboardingDismissed: true, // initialized from DB to avoid flash before DB loads
+  lastBackupAt: null,
+
   async initialize() {
     if (get().initialized || get().loading) return;
     set({ loading: true, error: null });
     try {
       const seeded = await seedCatalogIfNeeded(uow);
-      const [garments, outfits, wearLogs, loadedProfile, feedback, needs, storageSummary] = await Promise.all([
+      const [
+        garments,
+        outfits,
+        wearLogs,
+        loadedProfile,
+        feedback,
+        needs,
+        storageSummary,
+        rawWeatherSnap,
+        rawWeatherLoc,
+        rawWeatherHistory,
+        rawLastWashed,
+        rawOnboarding,
+        rawLastBackup,
+      ] = await Promise.all([
         uow.garments.getAll(),
         uow.outfits.getAll(),
         uow.wearLogs.getAll(),
@@ -210,8 +283,22 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
         uow.feedback.getAll(),
         uow.needs.getAll(),
         uow.getStorageSummary(),
+        uow.meta.get(META_WEATHER_SNAPSHOT),
+        uow.meta.get(META_WEATHER_LOCATION),
+        uow.meta.get(META_WEATHER_HISTORY),
+        uow.meta.get(META_LAUNDRY_LAST_WASHED),
+        uow.meta.get(META_ONBOARDING_DISMISSED),
+        uow.meta.get(META_LAST_BACKUP_AT),
       ]);
       const profile = loadedProfile ?? createDefaultUserProfile();
+      const cachedWeather = safeParseJson<DailyWeatherSnapshot | null>(rawWeatherSnap, null);
+      const savedLocation = safeParseJson<WeatherLocationSelection | null>(rawWeatherLoc, null);
+      const weatherHistoryByDate = safeParseJson<Record<string, DailyWeatherHistoryEntry>>(
+        rawWeatherHistory,
+        {},
+      );
+      const lastWashedByGarmentId = safeParseJson<Record<string, string>>(rawLastWashed, {});
+
       set({
         initialized: true,
         loading: false,
@@ -222,8 +309,41 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
         feedback: feedback.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
         needs: needs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
         storageSummary,
+        weatherSnapshot: cachedWeather,
+        weatherHistoryByDate,
+        lastWashedByGarmentId,
+        onboardingDismissed: rawOnboarding === 'true',
+        lastBackupAt: rawLastBackup ?? null,
         notice: seeded ? '12 parçalık başlangıç erkek gardırop kataloğu yüklendi.' : null,
       });
+
+      // Refresh today's weather silently in background (uses saved location or İstanbul preset — never auto-prompts GPS!)
+      const todayStr = getLocalDateString();
+      const isFreshToday = cachedWeather && cachedWeather.date === todayStr;
+      if (!isFreshToday && typeof navigator !== 'undefined' && navigator.onLine !== false) {
+        if (savedLocation && savedLocation.source !== 'manual') {
+          void fetchOpenMeteoDailyWeather(savedLocation)
+            .then(async (snap) => {
+              const nextHistory = {
+                ...get().weatherHistoryByDate,
+                [snap.date]: {
+                  tempC: snap.apparentTemperatureC,
+                  isRainy: isWetWeather(snap),
+                },
+              };
+              await Promise.all([
+                uow.meta.set(META_WEATHER_SNAPSHOT, JSON.stringify(snap)),
+                uow.meta.set(META_WEATHER_HISTORY, JSON.stringify(nextHistory)),
+              ]);
+              set({ weatherSnapshot: snap, weatherHistoryByDate: nextHistory, weatherError: null });
+            })
+            .catch(() => {
+              // Offline or blocked; keep cached snapshot silently
+            });
+        } else if (!cachedWeather) {
+          void get().fetchWeatherForCity('istanbul');
+        }
+      }
     } catch (err) {
       set({
         initialized: true,
@@ -595,6 +715,20 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
         nowIso: existingEntry?.createdAt,
       });
       await uow.wearLogs.put(entry);
+
+      const snap = get().weatherSnapshot;
+      if (snap && snap.date === input.date) {
+        const nextHistory = {
+          ...get().weatherHistoryByDate,
+          [input.date]: {
+            tempC: snap.apparentTemperatureC,
+            isRainy: isWetWeather(snap),
+          },
+        };
+        await uow.meta.set(META_WEATHER_HISTORY, JSON.stringify(nextHistory));
+        set({ weatherHistoryByDate: nextHistory });
+      }
+
       await get().refresh();
       set({
         notice: input.id
@@ -632,6 +766,168 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
     await uow.wearLogs.delete(id);
     await get().refresh();
     set({ notice: 'Giyim kaydı silindi.' });
+  },
+
+  async fetchWeatherForCity(cityId) {
+    const preset = TURKEY_CITY_PRESETS.find((c) => c.id === cityId) ?? TURKEY_CITY_PRESETS[0];
+    const selection: WeatherLocationSelection = {
+      label: preset.label,
+      latitude: preset.latitude,
+      longitude: preset.longitude,
+      source: 'city',
+    };
+    set({ weatherLoading: true, weatherError: null });
+    try {
+      const snap = await fetchOpenMeteoDailyWeather(selection);
+      const nextHistory = {
+        ...get().weatherHistoryByDate,
+        [snap.date]: {
+          tempC: snap.apparentTemperatureC,
+          isRainy: isWetWeather(snap),
+        },
+      };
+      await Promise.all([
+        uow.meta.set(META_WEATHER_LOCATION, JSON.stringify(selection)),
+        uow.meta.set(META_WEATHER_SNAPSHOT, JSON.stringify(snap)),
+        uow.meta.set(META_WEATHER_HISTORY, JSON.stringify(nextHistory)),
+      ]);
+      set({
+        weatherSnapshot: snap,
+        weatherHistoryByDate: nextHistory,
+        weatherLoading: false,
+        weatherError: null,
+      });
+    } catch (err) {
+      set({
+        weatherLoading: false,
+        weatherError:
+          err instanceof Error
+            ? err.message
+            : 'Hava durumu alınamadı. Çevrimdışıysanız manuel sıcaklık girebilirsiniz.',
+      });
+    }
+  },
+
+  async fetchWeatherFromGps() {
+    set({ weatherLoading: true, weatherError: null });
+    try {
+      const coords = await requestBrowserCoordinates();
+      const label = resolveNearestCityLabel(coords.latitude, coords.longitude);
+      const selection: WeatherLocationSelection = {
+        label,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        source: 'gps',
+      };
+      const snap = await fetchOpenMeteoDailyWeather(selection);
+      const nextHistory = {
+        ...get().weatherHistoryByDate,
+        [snap.date]: {
+          tempC: snap.apparentTemperatureC,
+          isRainy: isWetWeather(snap),
+        },
+      };
+      await Promise.all([
+        uow.meta.set(META_WEATHER_LOCATION, JSON.stringify(selection)),
+        uow.meta.set(META_WEATHER_SNAPSHOT, JSON.stringify(snap)),
+        uow.meta.set(META_WEATHER_HISTORY, JSON.stringify(nextHistory)),
+      ]);
+      set({
+        weatherSnapshot: snap,
+        weatherHistoryByDate: nextHistory,
+        weatherLoading: false,
+        weatherError: null,
+        notice: `${snap.locationLabel} hava durumu güncellendi (${Math.round(snap.temperatureC)}°C).`,
+      });
+    } catch (err) {
+      set({
+        weatherLoading: false,
+        weatherError:
+          err instanceof Error ? err.message : 'Konum üzerinden hava durumu alınamadı.',
+      });
+    }
+  },
+
+  async setManualWeather(input) {
+    const snap = createManualWeatherSnapshot(input);
+    const nextHistory = {
+      ...get().weatherHistoryByDate,
+      [snap.date]: {
+        tempC: snap.apparentTemperatureC,
+        isRainy: isWetWeather(snap),
+      },
+    };
+    await Promise.all([
+      uow.meta.set(
+        META_WEATHER_LOCATION,
+        JSON.stringify({
+          label: snap.locationLabel,
+          latitude: snap.latitude,
+          longitude: snap.longitude,
+          source: 'manual',
+        } satisfies WeatherLocationSelection),
+      ),
+      uow.meta.set(META_WEATHER_SNAPSHOT, JSON.stringify(snap)),
+      uow.meta.set(META_WEATHER_HISTORY, JSON.stringify(nextHistory)),
+    ]);
+    set({
+      weatherSnapshot: snap,
+      weatherHistoryByDate: nextHistory,
+      weatherError: null,
+      notice: `Hava durumu ${snap.locationLabel} (${snap.temperatureC}°C) olarak ayarlandı.`,
+    });
+  },
+
+  async clearWeather() {
+    await Promise.all([
+      uow.meta.delete(META_WEATHER_SNAPSHOT),
+      uow.meta.delete(META_WEATHER_LOCATION),
+    ]);
+    set({ weatherSnapshot: null, weatherError: null });
+  },
+
+  async markGarmentWashed(garmentId) {
+    const current = get().garments.find((g) => g.id === garmentId);
+    const nowIso = new Date().toISOString();
+    const nextWashed = { ...get().lastWashedByGarmentId, [garmentId]: nowIso };
+    await uow.meta.set(META_LAUNDRY_LAST_WASHED, JSON.stringify(nextWashed));
+    if (current && current.condition === 'laundry') {
+      await uow.garments.put({
+        ...current,
+        condition: 'good',
+        updatedAt: nowIso,
+      });
+      await get().refresh();
+    }
+    set({
+      lastWashedByGarmentId: nextWashed,
+      notice: current
+        ? `"${current.name}" temizlendi olarak işaretlendi.`
+        : 'Parça temizlendi olarak işaretlendi.',
+    });
+  },
+
+  async moveGarmentToLaundry(garmentId) {
+    const current = get().garments.find((g) => g.id === garmentId);
+    if (!current) return;
+    await uow.garments.put({
+      ...current,
+      condition: 'laundry',
+      updatedAt: new Date().toISOString(),
+    });
+    await get().refresh();
+    set({
+      notice: `"${current.name}" kirli sepetine alındı; temizlenene kadar önerilerde kullanılmaz.`,
+    });
+  },
+
+  async setOnboardingDismissed(dismissed) {
+    if (dismissed) {
+      await uow.meta.set(META_ONBOARDING_DISMISSED, 'true');
+    } else {
+      await uow.meta.delete(META_ONBOARDING_DISMISSED);
+    }
+    set({ onboardingDismissed: dismissed });
   },
 
   async updateCullingThresholds(minWeeksInSeason, maxWearsToFlag) {
@@ -716,7 +1012,9 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
   async exportBackup() {
     const adapter = await getBackupAdapter();
     const result = await adapter.exportBackup();
-    set({ notice: `Tam yedek hazırlandı: ${result.filename}` });
+    const nowIso = new Date().toISOString();
+    await uow.meta.set(META_LAST_BACKUP_AT, nowIso);
+    set({ lastBackupAt: nowIso, notice: `Tam yedek hazırlandı: ${result.filename}` });
     return result;
   },
 
@@ -759,6 +1057,11 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
     await uow.clearAll({ preserveMeta: false });
     await uow.meta.set(SEED_CATALOG_DISMISSED_KEY, 'true');
     await get().refresh();
-    set({ notice: 'Tüm yerel veriler ve fotoğraflar temizlendi.' });
+    set({
+      lastWashedByGarmentId: {},
+      weatherHistoryByDate: {},
+      lastBackupAt: null,
+      notice: 'Tüm yerel veriler ve fotoğraflar temizlendi.',
+    });
   },
 }));

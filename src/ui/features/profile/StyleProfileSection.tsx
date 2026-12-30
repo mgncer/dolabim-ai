@@ -175,7 +175,7 @@ export const StyleProfileSection: React.FC = () => {
             <h2>Kişisel Stil &amp; Vücut Profili</h2>
           </div>
           <p className="mt-1 text-xs text-[var(--ink-muted)] leading-relaxed">
-            Tüm alanlar isteğe bağlıdır ve yalnızca bu cihazda (IndexedDB) saklanır. Stil motoru vücut oranı, kalıp ve renk tercihlerinizi bu profile göre dengeler.
+            Tüm alanlar isteğe bağlıdır ve yalnızca bu cihazda saklanır. Stil motoru vücut oranı, kalıp ve renk tercihlerinizi bu profile göre dengeler.
           </p>
         </div>
       </div>

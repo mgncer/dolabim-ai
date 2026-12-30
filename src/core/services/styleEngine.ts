@@ -19,6 +19,8 @@ import type {
   StyleRecommendationResult,
   StyleScoreBreakdown,
 } from '../ports/advisorPort.ts';
+import type { GarmentCleanlinessEstimate } from './laundryEstimator.ts';
+import { scoreOutfitForWeather } from './weatherRules.ts';
 import { getLocalDateString } from './wearLogRules.ts';
 
 export const LOCAL_STYLE_ENGINE_LABEL = 'Kural Tabanlı Yerel Stil Motoru';
@@ -263,6 +265,16 @@ function scoreScenarioAndFormality(
     raw -= 6;
   }
 
+  // In non-casual work settings, tee + denim + casual sneaker together is smart-casual Friday rather than 20/20 office attire
+  if (scenario === 'work' && profile.weeklyLifeMix.workDressCode !== 'casual') {
+    const hasTee = items.some((g) => g.category === 'top_tshirt');
+    const hasDenim = items.some((g) => g.category === 'bottom_denim');
+    const hasCasualShoe = items.some((g) => g.category === 'footwear' && g.formality <= 2);
+    if (hasTee && hasDenim && hasCasualShoe) {
+      raw -= 3;
+    }
+  }
+
   const score = Math.max(0, Math.min(20, Math.round(raw)));
   return {
     score,
@@ -398,12 +410,44 @@ function scoreFeedbackDelta(
   return Math.max(-20, Math.min(15, Math.round(delta)));
 }
 
+function scoreCleanlinessDelta(
+  items: readonly Garment[],
+  cleanlinessMap: Readonly<Record<string, GarmentCleanlinessEstimate>> | undefined,
+  pinnedGarmentId?: string,
+): { delta: number; laundryWarningNames: string[] } {
+  if (!cleanlinessMap) {
+    return { delta: 0, laundryWarningNames: [] };
+  }
+  let delta = 0;
+  const warningNames: string[] = [];
+
+  for (const g of items) {
+    const est = cleanlinessMap[g.id];
+    if (!est) continue;
+    if (est.level === 'needs_wash') {
+      warningNames.push(g.name);
+      // Pinned piece still warned, otherwise strongly nudged down so clean pieces lead
+      delta -= g.id === pinnedGarmentId ? 4 : 12;
+    } else if (est.level === 'wash_soon') {
+      delta -= 3;
+    } else if (est.level === 'fresh') {
+      delta += 1;
+    }
+  }
+
+  return {
+    delta: Math.max(-18, Math.min(4, Math.round(delta))),
+    laundryWarningNames: warningNames,
+  };
+}
+
 function buildExplanation(
   items: readonly Garment[],
   scenario: ScenarioTag,
   colorNote: string,
   patternNote: string | null,
   layerNote: string | null,
+  weatherNote: string | null,
   bodyNote: string | null,
   forgottenNames: readonly string[],
 ): string {
@@ -415,7 +459,9 @@ function buildExplanation(
     parts.push(colorNote);
   }
 
-  if (forgottenNames.length > 0) {
+  if (weatherNote) {
+    parts.push(weatherNote);
+  } else if (forgottenNames.length > 0) {
     parts.push(`az kullanılan ${forgottenNames[0].toLocaleLowerCase('tr-TR')} parçasını öne çıkarıyor`);
   } else if (layerNote) {
     parts.push(layerNote);
@@ -438,6 +484,8 @@ export function recommendOutfits(request: StyleRecommendationRequest): StyleReco
   const todayStr = getLocalDateString(request.now ?? new Date());
   const avoidedColors = new Set(request.profile.avoidedColors);
   const avoidedFits = new Set(request.profile.avoidedFits);
+  const isHotWeatherActive =
+    Boolean(request.weather) && (request.weather?.apparentTemperatureC ?? 0) >= 24;
 
   // 1. Hard constraints
   const eligible = request.garments.filter((g) => {
@@ -455,7 +503,10 @@ export function recommendOutfits(request: StyleRecommendationRequest): StyleReco
   const outerwear = eligible.filter((g) => {
     if (!isOuterwear(g)) return false;
     if (g.id === request.pinnedGarmentId) return true;
-    if (request.season === 'summer' && (g.fabricWeight === 'heavy' || g.category === 'outerwear_coat')) {
+    if (
+      (request.season === 'summer' || isHotWeatherActive) &&
+      (g.fabricWeight === 'heavy' || g.category === 'outerwear_coat')
+    ) {
       return false;
     }
     return true;
@@ -469,7 +520,7 @@ export function recommendOutfits(request: StyleRecommendationRequest): StyleReco
     if (footwear.length === 0) missing.push('ayakkabı');
     return {
       recommendations: [],
-      insufficientReason: `Kombin önerisi oluşturmak için aktif dolapta en az birer ${missing.join(', ')} bulunmalıdır (kaçınılan renk/kalıp veya kirlide/arşiv filtrelerini kontrol edin).`,
+      insufficientReason: `Kombin önerisi oluşturmak için aktif dolapta en az birer ${missing.join(', ')} bulunmalıdır (kaçınılan renk/kalıp veya sepette/arşiv filtrelerini kontrol edin).`,
       consideredGarmentCount: eligible.length,
     };
   }
@@ -478,7 +529,7 @@ export function recommendOutfits(request: StyleRecommendationRequest): StyleReco
 
   // Choose outerwear options: none + matching outerwear (always honor pinned outerwear)
   const outerChoices: Array<Garment | null> =
-    request.season === 'summer'
+    request.season === 'summer' || isHotWeatherActive
       ? [
           null,
           ...outerwear.filter(
@@ -509,6 +560,9 @@ export function recommendOutfits(request: StyleRecommendationRequest): StyleReco
     colorNote: string;
     patternNote: string | null;
     layerNote: string | null;
+    weatherNote: string | null;
+    weatherWarning?: string;
+    laundryWarningNames: string[];
     bodyNote: string | null;
     forgottenNames: string[];
   }
@@ -555,6 +609,16 @@ export function recommendOutfits(request: StyleRecommendationRequest): StyleReco
             request.feedback,
           );
 
+          const weatherEval = request.weather
+            ? scoreOutfitForWeather(items, request.weather)
+            : { delta: 0, note: null, warning: null };
+
+          const cleanEval = scoreCleanlinessDelta(
+            items,
+            request.cleanlinessByGarmentId,
+            request.pinnedGarmentId,
+          );
+
           const breakdown: StyleScoreBreakdown = {
             colorHarmony: colorRes.score,
             patternBalance: patternRes.score,
@@ -563,6 +627,8 @@ export function recommendOutfits(request: StyleRecommendationRequest): StyleReco
             bodyAndFit: bodyRes.score,
             rotationBonus,
             feedbackDelta,
+            weatherDelta: weatherEval.delta,
+            cleanlinessDelta: cleanEval.delta,
           };
 
           const rawTotal =
@@ -572,7 +638,9 @@ export function recommendOutfits(request: StyleRecommendationRequest): StyleReco
             breakdown.scenarioFormality +
             breakdown.bodyAndFit +
             breakdown.rotationBonus +
-            breakdown.feedbackDelta;
+            breakdown.feedbackDelta +
+            breakdown.weatherDelta +
+            breakdown.cleanlinessDelta;
 
           const score = Math.max(0, Math.min(100, Math.round(rawTotal)));
           const forgottenNames = highlightedForgotten.map((g) => g.name);
@@ -596,6 +664,9 @@ export function recommendOutfits(request: StyleRecommendationRequest): StyleReco
             colorNote: colorRes.note,
             patternNote: patternRes.note,
             layerNote: seasonRes.note,
+            weatherNote: weatherEval.note,
+            weatherWarning: weatherEval.warning ?? undefined,
+            laundryWarningNames: cleanEval.laundryWarningNames,
             bodyNote: bodyRes.note,
             forgottenNames,
           });
@@ -648,10 +719,15 @@ export function recommendOutfits(request: StyleRecommendationRequest): StyleReco
       cand.colorNote,
       cand.patternNote,
       cand.layerNote,
+      cand.weatherNote,
       cand.bodyNote,
       cand.forgottenNames,
     ),
     highlightedForgottenNames: cand.forgottenNames,
+    ...(cand.weatherWarning ? { weatherWarning: cand.weatherWarning } : {}),
+    ...(cand.laundryWarningNames.length > 0
+      ? { laundryWarningNames: cand.laundryWarningNames }
+      : {}),
     engineLabel: LOCAL_STYLE_ENGINE_LABEL,
   }));
 

@@ -14,9 +14,12 @@ import {
   type LifecycleStatus,
   type SeasonTag,
 } from '../../../core/domain/garment.ts';
+import { estimateAllGarmentsCleanliness } from '../../../core/services/laundryEstimator.ts';
 import { countByLifecycle, filterGarments } from '../../../core/services/wardrobeFilter.ts';
+import { getLocalDateString } from '../../../core/services/wearLogRules.ts';
 import { useWardrobeStore } from '../../state/useWardrobeStore.ts';
 import { GarmentTile } from './GarmentTile.tsx';
+import { TodayQuickPickCard } from './TodayQuickPickCard.tsx';
 
 const BatchUploadDialog = lazy(() =>
   import('./BatchUploadDialog.tsx').then((m) => ({ default: m.BatchUploadDialog })),
@@ -48,8 +51,22 @@ const LIFECYCLE_EMPTY: Partial<Record<LifecycleStatus | 'all', { title: string; 
   },
 };
 
-export const WardrobeView: React.FC = () => {
+interface WardrobeViewProps {
+  onOpenStudio?: () => void;
+  onOpenAdvisor?: () => void;
+  onOpenAnalytics?: () => void;
+}
+
+export const WardrobeView: React.FC<WardrobeViewProps> = ({
+  onOpenStudio,
+  onOpenAdvisor,
+  onOpenAnalytics,
+}) => {
   const garments = useWardrobeStore((s) => s.garments);
+  const wearLogs = useWardrobeStore((s) => s.wearLogs);
+  const weather = useWardrobeStore((s) => s.weatherSnapshot);
+  const weatherHistoryByDate = useWardrobeStore((s) => s.weatherHistoryByDate);
+  const lastWashedByGarmentId = useWardrobeStore((s) => s.lastWashedByGarmentId);
   const filter = useWardrobeStore((s) => s.filter);
   const loading = useWardrobeStore((s) => s.loading);
   const setFilter = useWardrobeStore((s) => s.setFilter);
@@ -64,6 +81,17 @@ export const WardrobeView: React.FC = () => {
 
   const counts = useMemo(() => countByLifecycle(garments), [garments]);
   const visibleGarments = useMemo(() => filterGarments(garments, filter), [garments, filter]);
+  const cleanlinessMap = useMemo(
+    () =>
+      estimateAllGarmentsCleanliness(garments, {
+        wearLogs,
+        lastWashedByGarmentId,
+        weatherHistoryByDate,
+        todayWeather: weather,
+        todayDate: getLocalDateString(),
+      }),
+    [garments, wearLogs, lastWashedByGarmentId, weatherHistoryByDate, weather],
+  );
 
   const selectedGarment: Garment | null = useMemo(
     () => (selectedGarmentId ? garments.find((g) => g.id === selectedGarmentId) ?? null : null),
@@ -106,6 +134,14 @@ export const WardrobeView: React.FC = () => {
           Parça Ekle
         </button>
       </header>
+
+      {!loading && garments.length > 0 && (
+        <TodayQuickPickCard
+          onOpenGarment={(g) => setSelectedGarmentId(g.id)}
+          onOpenStudio={() => onOpenStudio?.()}
+          onOpenAdvisor={() => onOpenAdvisor?.()}
+        />
+      )}
 
       {/* Durum Sekmeleri */}
       <nav aria-label="Gardırop durum sekmeleri" className="flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar border-b border-[var(--border-hairline)] max-sm:[mask-image:linear-gradient(to_right,black_88%,transparent)]">
@@ -257,6 +293,18 @@ export const WardrobeView: React.FC = () => {
                   Filtreleri Temizle
                 </button>
               )}
+              {lifecycleEmpty &&
+                onOpenAnalytics &&
+                (filter.lifecycleStatus === 'cull_candidate' ||
+                  filter.lifecycleStatus === 'try_30_days') && (
+                  <button
+                    type="button"
+                    onClick={onOpenAnalytics}
+                    className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--border-hairline)] bg-white px-4 text-sm font-medium text-[var(--ink-primary)] hover:bg-[#F3F1EC] cursor-pointer"
+                  >
+                    Analiz &amp; Sadeleştirme&apos;yi Aç
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={() => setUploadOpen(true)}
@@ -273,6 +321,7 @@ export const WardrobeView: React.FC = () => {
               <GarmentTile
                 key={garment.id}
                 garment={garment}
+                cleanliness={cleanlinessMap[garment.id]}
                 onOpen={(g) => setSelectedGarmentId(g.id)}
                 onToggleFavorite={(id) => void toggleFavorite(id)}
               />
