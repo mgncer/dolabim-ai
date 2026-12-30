@@ -19,6 +19,7 @@ export interface BackupImportSummary {
   wearLogsImported: number;
   blobsImported: number;
   feedbackImported: number;
+  needsImported: number;
   profileRestored: boolean;
 }
 

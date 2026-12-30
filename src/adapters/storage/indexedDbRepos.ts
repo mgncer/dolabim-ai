@@ -1,4 +1,4 @@
-import type { StorageSummary } from '../../core/domain/analytics.ts';
+import type { NeedItem, StorageSummary } from '../../core/domain/analytics.ts';
 import type { Garment } from '../../core/domain/garment.ts';
 import type { Outfit } from '../../core/domain/outfit.ts';
 import type { RecommendationFeedback, UserStyleProfile } from '../../core/domain/profile.ts';
@@ -89,6 +89,25 @@ export function createIndexedDbRepositories(database: DolabimAIDB): WardrobeUnit
         if (feedback.length === 0) return;
         await database.feedback.bulkPut(feedback);
       },
+      async delete(id: string): Promise<void> {
+        await database.feedback.delete(id);
+      },
+    },
+
+    needs: {
+      async getAll(): Promise<NeedItem[]> {
+        return database.needs.toArray();
+      },
+      async put(item: NeedItem): Promise<void> {
+        await database.needs.put(item);
+      },
+      async putMany(items: NeedItem[]): Promise<void> {
+        if (items.length === 0) return;
+        await database.needs.bulkPut(items);
+      },
+      async delete(id: string): Promise<void> {
+        await database.needs.delete(id);
+      },
     },
 
     blobs: {
@@ -157,6 +176,20 @@ export function createIndexedDbRepositories(database: DolabimAIDB): WardrobeUnit
       };
     },
 
+    async runInTransaction<T>(fn: () => Promise<T>): Promise<T> {
+      const allTables = [
+        database.garments,
+        database.outfits,
+        database.wearLogs,
+        database.profile,
+        database.feedback,
+        database.needs,
+        database.blobs,
+        database.meta,
+      ];
+      return database.transaction('rw', allTables, fn);
+    },
+
     async clearAll(options?: { preserveMeta?: boolean }): Promise<void> {
       const tables = options?.preserveMeta
         ? [
@@ -165,6 +198,7 @@ export function createIndexedDbRepositories(database: DolabimAIDB): WardrobeUnit
             database.wearLogs,
             database.profile,
             database.feedback,
+            database.needs,
             database.blobs,
           ]
         : [
@@ -173,6 +207,7 @@ export function createIndexedDbRepositories(database: DolabimAIDB): WardrobeUnit
             database.wearLogs,
             database.profile,
             database.feedback,
+            database.needs,
             database.blobs,
             database.meta,
           ];

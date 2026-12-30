@@ -116,12 +116,13 @@ export function createZipBackupAdapter(uow: WardrobeUnitOfWork): BackupPort {
 
   return {
     async exportBackup(now = new Date()): Promise<BackupExportResult> {
-      const [garments, outfits, wearLogs, profile, feedback, blobs] = await Promise.all([
+      const [garments, outfits, wearLogs, profile, feedback, needs, blobs] = await Promise.all([
         uow.garments.getAll(),
         uow.outfits.getAll(),
         uow.wearLogs.getAll(),
         uow.profile.get(),
         uow.feedback.getAll(),
+        uow.needs.getAll(),
         uow.blobs.getAll(),
       ]);
 
@@ -151,6 +152,7 @@ export function createZipBackupAdapter(uow: WardrobeUnitOfWork): BackupPort {
         wearLogs,
         profile,
         feedback,
+        needs,
       };
 
       const manifest: BackupManifest = {
@@ -162,6 +164,7 @@ export function createZipBackupAdapter(uow: WardrobeUnitOfWork): BackupPort {
           outfits: outfits.length,
           wearLogs: wearLogs.length,
           feedback: feedback.length,
+          needs: needs.length,
           blobs: blobMetas.length,
         },
         totalBlobBytes,
@@ -212,26 +215,43 @@ export function createZipBackupAdapter(uow: WardrobeUnitOfWork): BackupPort {
         });
       }
 
-      if (mode === 'replace') {
-        await uow.clearAll({ preserveMeta: false });
-      }
-
-      await uow.blobs.putMany(blobRecords);
-      await uow.garments.putMany(parsed.data.garments);
-      await uow.outfits.putMany(parsed.data.outfits);
-      await uow.wearLogs.putMany(parsed.data.wearLogs);
-      await uow.feedback.putMany(parsed.data.feedback);
-
+      const needsToImport = Array.isArray(parsed.data.needs) ? parsed.data.needs : [];
       let profileRestored = false;
-      if (parsed.data.profile) {
-        await uow.profile.put(parsed.data.profile);
-        profileRestored = true;
-      }
 
-      // Prevent starter catalog from overwriting an intentionally restored backup
-      if (mode === 'replace') {
-        await uow.meta.set('seedCatalogDismissed', 'true');
-      }
+      await uow.runInTransaction(async () => {
+        if (mode === 'replace') {
+          await uow.clearAll({ preserveMeta: false });
+        }
+
+        await uow.blobs.putMany(blobRecords);
+        await uow.garments.putMany(parsed.data.garments);
+        await uow.outfits.putMany(parsed.data.outfits);
+
+        if (mode === 'merge') {
+          const existingLogs = await uow.wearLogs.getAll();
+          const existingBySig = new Map(existingLogs.map((l) => [l.signatureKey, l]));
+          const reconciledLogs = parsed.data.wearLogs.map((incoming) => {
+            const match = existingBySig.get(incoming.signatureKey);
+            return match ? { ...incoming, id: match.id } : incoming;
+          });
+          await uow.wearLogs.putMany(reconciledLogs);
+        } else {
+          await uow.wearLogs.putMany(parsed.data.wearLogs);
+        }
+
+        await uow.feedback.putMany(parsed.data.feedback);
+        await uow.needs.putMany(needsToImport);
+
+        if (parsed.data.profile) {
+          await uow.profile.put(parsed.data.profile);
+          profileRestored = true;
+        }
+
+        // Prevent starter catalog from overwriting an intentionally restored backup
+        if (mode === 'replace') {
+          await uow.meta.set('seedCatalogDismissed', 'true');
+        }
+      });
 
       return {
         mode,
@@ -240,6 +260,7 @@ export function createZipBackupAdapter(uow: WardrobeUnitOfWork): BackupPort {
         wearLogsImported: parsed.data.wearLogs.length,
         blobsImported: blobRecords.length,
         feedbackImported: parsed.data.feedback.length,
+        needsImported: needsToImport.length,
         profileRestored,
       };
     },

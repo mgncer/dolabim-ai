@@ -1,5 +1,5 @@
-import React from 'react';
-import { BarChart3, Layers, Shirt, Sparkles, User, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { BarChart3, Layers, Shirt, Sparkles, User, WifiOff, X } from 'lucide-react';
 import { useWardrobeStore } from '../state/useWardrobeStore.ts';
 
 export type NavTab = 'wardrobe' | 'studio' | 'advisor' | 'analytics' | 'profile';
@@ -23,6 +23,20 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
   const error = useWardrobeStore((s) => s.error);
   const clearNotice = useWardrobeStore((s) => s.clearNotice);
   const clearError = useWardrobeStore((s) => s.clearError);
+  const [isOffline, setIsOffline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
+
+  useEffect(() => {
+    const goOffline = () => setIsOffline(true);
+    const goOnline = () => setIsOffline(false);
+    window.addEventListener('offline', goOffline);
+    window.addEventListener('online', goOnline);
+    return () => {
+      window.removeEventListener('offline', goOffline);
+      window.removeEventListener('online', goOnline);
+    };
+  }, []);
 
   return (
     <div className="min-h-dvh bg-[var(--bg-canvas-editorial)] text-[var(--ink-primary)] flex">
@@ -62,7 +76,7 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
         <div className="mt-auto pt-6 border-t border-[var(--border-hairline)] text-[11px] leading-relaxed text-[var(--ink-muted)]">
           Verileriniz yalnızca tarayıcınızdaki <strong>IndexedDB</strong> alanında saklanır.
           <br />
-          Faz 3 · v0.3
+          PWA · v1.0
         </div>
       </aside>
 
@@ -74,12 +88,23 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
             Dolabım AI
           </span>
           <span className="text-[11px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">
-            Faz 3
+            v1.0
           </span>
         </header>
 
         <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-10 pt-5 sm:pt-8 pb-24 lg:pb-10">
           <div className="mx-auto w-full max-w-[1360px]">
+            {isOffline && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-4 flex items-center gap-2 rounded-lg border border-[#D8C7AE] bg-[#FBF6EE] px-4 py-2.5 text-xs text-[#5B4323]"
+              >
+                <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                <span>Çevrimdışı mod — tüm gardırop verileriniz ve yerel stil motoru cihazınızda çalışmaya devam ediyor.</span>
+              </div>
+            )}
+
             {error && (
               <div
                 role="alert"

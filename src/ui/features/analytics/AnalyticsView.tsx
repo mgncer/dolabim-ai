@@ -32,8 +32,9 @@ import {
 import { BlobImage } from '../../components/BlobImage.tsx';
 import { EditorialDialog } from '../../components/EditorialDialog.tsx';
 import { useWardrobeStore } from '../../state/useWardrobeStore.ts';
+import { NeedsSection } from './NeedsSection.tsx';
 
-type AnalyticsSubTab = 'log' | 'analytics' | 'culling';
+type AnalyticsSubTab = 'log' | 'analytics' | 'culling' | 'needs';
 
 function formatCurrencyTry(value: number): string {
   return new Intl.NumberFormat('tr-TR', {
@@ -57,6 +58,7 @@ export const AnalyticsView: React.FC = () => {
   const garments = useWardrobeStore((s) => s.garments);
   const outfits = useWardrobeStore((s) => s.outfits);
   const wearLogs = useWardrobeStore((s) => s.wearLogs);
+  const needs = useWardrobeStore((s) => s.needs);
   const profile = useWardrobeStore((s) => s.profile);
   const logWear = useWardrobeStore((s) => s.logWear);
   const deleteWearLog = useWardrobeStore((s) => s.deleteWearLog);
@@ -370,22 +372,23 @@ export const AnalyticsView: React.FC = () => {
             Kullanım & Sadeleştirme
           </p>
           <h1 className="mt-1 font-editorial text-2xl sm:text-3xl font-medium text-[var(--ink-primary)]">
-            Giydim, Analiz ve Eleme
+            Giydim, Analiz, Eleme ve İhtiyaçlar
           </h1>
           <p className="mt-1.5 text-sm text-[var(--ink-secondary)] max-w-2xl">
-            Gerçek kullanım sıklığınızı kaydedin, giyim başı maliyeti takip edin ve yalnızca yeterli mevsimsel veri biriktiğinde sadeleştirme kararı verin.
+            Gerçek kullanım sıklığınızı kaydedin, giyim başı maliyeti takip edin, mevsim-duyarlı eleme yapın ve gardırobunuzdaki yapısal eksikleri görün.
           </p>
         </div>
 
         <nav
           aria-label="Analiz bölümleri"
-          className="inline-flex w-full sm:w-auto overflow-x-auto no-scrollbar rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-studio-pure)] p-1"
+          className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-studio-pure)] p-1"
         >
           {(
             [
               { id: 'log', label: `Giydim (${wearLogs.length})` },
               { id: 'analytics', label: 'Analiz' },
               { id: 'culling', label: 'Sadeleştirme' },
+              { id: 'needs', label: `İhtiyaçlar (${needs.length})` },
             ] as const
           ).map((item) => {
             const active = subTab === item.id;
@@ -395,7 +398,7 @@ export const AnalyticsView: React.FC = () => {
                 type="button"
                 aria-current={active ? 'page' : undefined}
                 onClick={() => setSubTab(item.id)}
-                className={`flex-1 sm:flex-none min-h-11 px-2.5 sm:px-3.5 rounded-md text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-11 px-2.5 sm:px-3.5 rounded-md text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   active
                     ? 'bg-[var(--accent-primary)] text-white'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[#F3F1EC]'
@@ -1042,11 +1045,11 @@ export const AnalyticsView: React.FC = () => {
             )}
           </div>
 
-          <p className="text-xs text-[var(--ink-muted)] border-t border-[var(--border-hairline)] pt-4">
-            Not: Gardıroptaki kategori, renk ve senaryo eksiklerini tespit eden Boşluk &amp; İhtiyaç Analizi ve kişisel İhtiyaç Listesi Faz 4&apos;te açılacaktır.
-          </p>
         </section>
       )}
+
+      {/* SUB-TAB 4: BOŞLUK & İHTİYAÇLAR */}
+      {subTab === 'needs' && <NeedsSection />}
 
       {/* SUB-TAB 3: SADELEŞTİRME */}
       {subTab === 'culling' && (

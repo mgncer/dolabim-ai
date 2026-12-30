@@ -34,7 +34,7 @@ Bu dosya fazlar arası mimari kararları, kütüphane lisanslarını, test sonu�
 | **Faz 1** | ✅ Tamamlandı | Proje iskeleti, `src/core/`, IndexedDB + `.dolabim.zip` yedek, 12 parçalık şeffaf PNG katalog, Dolap & toplu yükleme UI |
 | **Faz 2** | ✅ Tamamlandı | Web Worker ONNX (`onnxruntime-web`) yerel arka plan silme, Cache API önbellek, Sil/Geri Getir maske fırçası, döndürme/kırpma, karşılaştırma perdesi |
 | **Faz 3** | ✅ Tamamlandı | Tek beyaz tuval Kombin Stüdyosu (5+ katman, 3 şablon, PNG export), Giydim günlüğü, Analiz ve mevsim-duyarlı Eleme/Arşiv |
-| **Faz 4** | ⏳ Bekliyor | Stil & Vücut Profili, Açıklanabilir Stil Motoru, Boşluk/İhtiyaç Analizi, PWA ve son test |
+| **Faz 4** | ✅ Tamamlandı (v1.0) | Stil & Vücut Profili, Açıklanabilir Stil Motoru + `AdvisorPort`, Boşluk/İhtiyaç Analizi, Kurulabilir Çevrimdışı PWA |
 
 ## Faz 1 Doğrulama Notları
 
@@ -72,5 +72,23 @@ Bu dosya fazlar arası mimari kararları, kütüphane lisanslarını, test sonu�
   - Masaüstü (`1440×900`): 5 katmanlı beyaz tuval (`Devetüyü Kaban`, `Jakar Triko`, `Beyaz Tişört`, `Taş Chino`, `Kahve Loafer`), `Oran Rehberi` etiketi, 3 kayıtlı kombin (`Kış Tiyatro Katmanlı`, `Ofis Smart Casual`, `Hafta Sonu Rahat`), çift kayıt engeli uyarısı, aynı gün farklı senaryo (`Giydim (2)`), `Analiz` KPI'ları, dürüst `Yetersiz mevsimsel veri` notice (`Mevsim dışı 3 parça korunuyor`, 0 yapay aday), `İlk Gün Hızlı Tarama` modalı ve sayfa yenileme kalıcılığı doğrulandı.
   - Mobil (`390×844`): 5 katmanlı tuval ve `Analiz` alt sekmeleri yatay taşma ve kesilen buton olmadan doğrulandı (`0` taşan buton).
   - Son cila: `AppShell.tsx` faz etiketi `Faz 3 · v0.3` olarak güncellendi, `AnalyticsView.tsx` çift dış kenar boşluğu giderildi ve `BlobUrlCache` uçuş-içi geçersizleştirme yarışı düzeltildi.
+
+## Faz 4 (v1.0) Doğrulama Notları
+
+- **Yeni Çekirdek Port & Servisleri (`src/core/`):**
+  - `ports/advisorPort.ts`: İleride harici AI sağlayıcı takılabilecek `AdvisorPort` sözleşmesi.
+  - `services/styleEngine.ts`: Renk armonisi (`30p`), desen dengesi (`15p`), mevsim/gramaj katmanlaması (`20p`), senaryo/resmiyet (`20p`), vücut oranı & profil (`10p`), unutulan/30 gün dene rotasyonu (`+15p`) ve Beğen/Beğenme geri bildirim ağırlığı (`-20..+15p`) ile çalışan deterministik `Kural Tabanlı Yerel Stil Motoru` (sıfır sahte AI etiketi).
+  - `services/promptExporter.ts`: API gerektirmeyen, gizlilik öncelikli (vücut ölçüleri varsayılan kapalı) `Harici AI / Claude'a Danış` panoya kopyalama dışa aktarıcısı.
+  - `services/gapAnalyzer.ts`: 4 senaryoda gerçek stil motoru simülasyonuyla en yüksek kombin çarpanlı eksikleri bulan Boşluk & İhtiyaç Analizi + `NeedItem` doğrulama.
+- **Depolama & Yedekleme Sertleştirmesi:** Dexie v2 (`needs` tablosu), atomik `runInTransaction` yedek geri yükleme, `merge` modunda `wearLogs` benzersiz `signatureKey` uzlaştırması, `backup.ts` içinde opsiyonel `needs` doğrulaması (v1 yedeklerle tam geriye dönük uyumlu) ve `importBackup` sonrası `blobUrlCache.clear()`.
+- **Arayüzler:** `AdvisorView.tsx` (`Öneriler` + `Stüdyo'da Aç` + `Bugün Giydim` + Beğen/Beğenme + `Harici AI'a Danış`), `StyleProfileSection.tsx` (`Profil` sekmesi — yaş/boy/kilo/beden/kalıp/tarz/renk/haftalık yaşam), `NeedsSection.tsx` (`Analiz -> İhtiyaçlar` + kişisel İhtiyaç Listesi CRUD) ve `AppShell.tsx` (`PWA · v1.0` + çevrimdışı durum çubuğu).
+- **Kurulabilir Çevrimdışı PWA:** `public/manifest.webmanifest`, `public/icons/icon-{192,512,maskable-512}.png`, `public/sw.js` (install sırasında `index.html` içinden Vite `/assets/*` dosyalarını ve başlangıç kataloğunu ön belleğe alır; `dolabim-ai-onnx-models-v1` önbelleğini korur; yalnızca `200 basic` yanıtları `event.waitUntil` ile önbelleğe yazar).
+- **Otomatik Doğrulama:** `pnpm typecheck` 0 hata, `pnpm test` **12/12 dosya, 30/30 test geçti** (`styleEngine`, `promptExporter`, `gapAnalyzer`, `coreIsolation`, `indexedDbAndBackup` dahil), `pnpm build` **3.12 sn** hatasız derleme.
+- **Bağımsız Final Kod & UX İncelemesi (`Phase 4 Final Code Reviewer`):** 3 Yüksek (SW ONNX model önbellek adı, `merge` wearLogs unique çakışması & atomik `replace`, odak aksesuar/yazlık dış giyim) ve tüm Orta bulgular düzeltilip yeniden test edildi.
+- **Canlı Tarayıcı & PWA Doğrulaması (`vite preview` — `http://127.0.0.1:4173`):**
+  - `manifest.webmanifest` ve `sw.js` HTTP `200`; `PWA · v1.0` ve `0` konsol hatası.
+  - Masaüstü (`1440×900`): 4 senaryoda 4'er gerekçeli kombin önerisi, `Kural Puan Dağılımı`, Beğen/Beğenme, `Harici AI'a Danış` (gizlilik kutusu varsayılan kapalı), `Stüdyo'da Aç` (5 katmanlı geçiş), `Profil` kaydı (`178 cm`, `76.5 kg`, `Bordo` kaçınılan), `Analiz -> İhtiyaçlar` (0 alışveriş/mağaza linki, CRUD) ve tam sayfa yenileme kalıcılığı doğrulandı.
+  - Mobil (`390×844`): `Öneriler`, `Analiz -> İhtiyaçlar` (2×2 alt sekme ızgarası) ve `Profil` ekranlarında **0 px yatay taşma**, kesilen buton yok, Beğen/Beğenme çifti aynı satırda hizalı.
+
 
 

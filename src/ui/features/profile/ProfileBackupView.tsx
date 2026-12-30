@@ -5,6 +5,7 @@ import type { ModelCacheStatus, SegmentationModelId } from '../../../core/ports/
 import { sharedSegmenter } from '../../../adapters/vision/onnxSegmenterAdapter.ts';
 import { EditorialDialog } from '../../components/EditorialDialog.tsx';
 import { useWardrobeStore } from '../../state/useWardrobeStore.ts';
+import { StyleProfileSection } from './StyleProfileSection.tsx';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -134,6 +135,9 @@ export const ProfileBackupView: React.FC = () => {
           {error}
         </div>
       )}
+
+      {/* Kişisel Stil & Vücut Profili */}
+      <StyleProfileSection />
 
       {/* Yerel Depolama Özeti */}
       <section className="rounded-xl border border-[var(--border-hairline)] bg-white p-5">
@@ -306,19 +310,6 @@ export const ProfileBackupView: React.FC = () => {
             Tüm Verileri Temizle
           </button>
         </div>
-      </section>
-
-      {/* Faz 4 Bilgilendirmesi */}
-      <section className="rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-canvas-editorial)] p-5">
-        <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--ink-muted)]">
-          Faz 4 Yol Haritası
-        </p>
-        <h2 className="mt-1 font-editorial text-lg text-[var(--ink-primary)]">
-          Kişisel Stil &amp; Vücut Profili
-        </h2>
-        <p className="mt-1 text-xs leading-relaxed text-[var(--ink-secondary)]">
-          Yaş aralığı, boy, kilo, beden, tercih edilen/kaçınılan kalıp ve renkler ile haftalık yaşam dağılımı Faz 4&apos;te açılacaktır.
-        </p>
       </section>
 
       {/* Yedek İçe Aktarma Onay Diyaloğu */}

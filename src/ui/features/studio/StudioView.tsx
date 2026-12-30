@@ -88,6 +88,8 @@ export const StudioView: React.FC = () => {
   const deleteOutfit = useWardrobeStore((s) => s.deleteOutfit);
   const toggleOutfitFavorite = useWardrobeStore((s) => s.toggleOutfitFavorite);
   const logWear = useWardrobeStore((s) => s.logWear);
+  const studioDraft = useWardrobeStore((s) => s.studioDraft);
+  const setStudioDraft = useWardrobeStore((s) => s.setStudioDraft);
 
   const [subView, setSubView] = useState<'canvas' | 'saved'>('canvas');
   const [editingOutfitId, setEditingOutfitId] = useState<string | null>(null);
@@ -96,6 +98,7 @@ export const StudioView: React.FC = () => {
   const [customScenario, setCustomScenario] = useState('');
   const [seasons, setSeasons] = useState<SeasonTag[]>(['autumn', 'winter']);
   const [showSilhouette, setShowSilhouette] = useState(false);
+  const [advisorExplanation, setAdvisorExplanation] = useState<string | undefined>(undefined);
 
   const [layers, setLayers] = useState<OutfitLayer[]>([]);
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
@@ -122,6 +125,34 @@ export const StudioView: React.FC = () => {
     () => new Map<string, Garment>(garments.map((g) => [g.id, g])),
     [garments],
   );
+
+  useEffect(() => {
+    if (!studioDraft || garmentMap.size === 0) return;
+    const rawLayers: OutfitLayer[] = [];
+    for (const id of studioDraft.garmentIds) {
+      const g = garmentMap.get(id);
+      if (!g) continue;
+      rawLayers.push(createLayerForGarment(g, rawLayers));
+    }
+    if (rawLayers.length > 0) {
+      const template = rawLayers.length >= 5 ? 'winter_layered' : 'vertical_editorial';
+      const laid = applyLayoutTemplate(rawLayers, garmentMap, template);
+      undoRef.current = [];
+      redoRef.current = [];
+      setUndoCount(0);
+      setRedoCount(0);
+      setLayers(laid);
+      setSelectedLayerId(laid[laid.length - 1]?.layerId ?? null);
+      setEditingOutfitId(null);
+      setOutfitName(`${formatScenarioLabel(studioDraft.scenario)} Öneri Kombini`);
+      setScenarios([studioDraft.scenario]);
+      setSeasons([studioDraft.season]);
+      setAdvisorExplanation(studioDraft.explanation);
+      setSubView('canvas');
+      setStudioError(null);
+    }
+    setStudioDraft(null);
+  }, [studioDraft, garmentMap, setStudioDraft]);
 
   const pickerGarments = useMemo(
     () =>
@@ -220,6 +251,7 @@ export const StudioView: React.FC = () => {
     setScenarios(['work']);
     setSeasons(['autumn', 'winter']);
     setShowSilhouette(false);
+    setAdvisorExplanation(undefined);
     setStudioError(null);
   };
 
@@ -296,6 +328,7 @@ export const StudioView: React.FC = () => {
     setScenarios([...outfit.scenarios]);
     setSeasons([...outfit.seasons]);
     setShowSilhouette(outfit.showSilhouetteGuide);
+    setAdvisorExplanation(outfit.sourceAdvisorExplanation);
     setLayers(outfit.layers.map((l) => ({ ...l })));
     setSelectedLayerId(outfit.layers[outfit.layers.length - 1]?.layerId ?? null);
     setStudioError(null);
@@ -338,6 +371,7 @@ export const StudioView: React.FC = () => {
           seasons: seasons.length > 0 ? seasons : ['autumn', 'winter'],
           isFavorite: outfits.find((o) => o.id === editingOutfitId)?.isFavorite ?? false,
           showSilhouetteGuide: showSilhouette,
+          sourceAdvisorExplanation: advisorExplanation,
         },
         previewBlob,
       });

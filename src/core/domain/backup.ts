@@ -1,3 +1,4 @@
+import type { NeedItem } from './analytics.ts';
 import type { Garment } from './garment.ts';
 import type { Outfit } from './outfit.ts';
 import type { RecommendationFeedback, UserStyleProfile } from './profile.ts';
@@ -23,6 +24,7 @@ export interface BackupManifest {
     outfits: number;
     wearLogs: number;
     feedback: number;
+    needs?: number;
     blobs: number;
   };
   totalBlobBytes: number;
@@ -35,6 +37,7 @@ export interface BackupDataPayload {
   wearLogs: WearLog[];
   profile: UserStyleProfile | null;
   feedback: RecommendationFeedback[];
+  needs?: NeedItem[];
 }
 
 export type BackupImportMode = 'replace' | 'merge';
@@ -82,6 +85,19 @@ export function validateBackupPayload(
   for (const key of ['garments', 'outfits', 'wearLogs', 'feedback'] as const) {
     if (!Array.isArray(dataRaw[key])) {
       errors.push(`data.json içinde '${key}' dizisi eksik veya bozuk.`);
+    }
+  }
+
+  if (dataRaw.needs !== undefined) {
+    if (!Array.isArray(dataRaw.needs)) {
+      errors.push("data.json içinde 'needs' alanı geçerli bir dizi değil.");
+    } else {
+      for (const item of dataRaw.needs) {
+        if (!isObject(item) || typeof item.id !== 'string' || typeof item.title !== 'string') {
+          errors.push('Yedekteki ihtiyaç kayıtlarından biri bozuk (id veya title eksik).');
+          break;
+        }
+      }
     }
   }
 

@@ -1,4 +1,4 @@
-import type { StorageSummary } from '../domain/analytics.ts';
+import type { NeedItem, StorageSummary } from '../domain/analytics.ts';
 import type { Garment } from '../domain/garment.ts';
 import type { Outfit } from '../domain/outfit.ts';
 import type { RecommendationFeedback, UserStyleProfile } from '../domain/profile.ts';
@@ -55,6 +55,14 @@ export interface FeedbackRepository {
   getAll(): Promise<RecommendationFeedback[]>;
   put(feedback: RecommendationFeedback): Promise<void>;
   putMany(feedback: RecommendationFeedback[]): Promise<void>;
+  delete(id: string): Promise<void>;
+}
+
+export interface NeedRepository {
+  getAll(): Promise<NeedItem[]>;
+  put(item: NeedItem): Promise<void>;
+  putMany(items: NeedItem[]): Promise<void>;
+  delete(id: string): Promise<void>;
 }
 
 export interface MetaRepository {
@@ -69,9 +77,11 @@ export interface WardrobeUnitOfWork {
   wearLogs: WearLogRepository;
   profile: ProfileRepository;
   feedback: FeedbackRepository;
+  needs: NeedRepository;
   blobs: BlobStorePort;
   meta: MetaRepository;
   getStorageSummary(): Promise<StorageSummary>;
+  runInTransaction<T>(fn: () => Promise<T>): Promise<T>;
   clearAll(options?: { preserveMeta?: boolean }): Promise<void>;
   close(): void;
 }

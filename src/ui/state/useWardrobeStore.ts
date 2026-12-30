@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { StorageSummary } from '../../core/domain/analytics.ts';
+import type { NeedItem, StorageSummary } from '../../core/domain/analytics.ts';
 import type { BackupImportMode, BackupManifest } from '../../core/domain/backup.ts';
 import {
   createGarment,
@@ -10,9 +10,14 @@ import {
   type GarmentColorKey,
   type LifecycleStatus,
   type ScenarioTag,
+  type SeasonTag,
 } from '../../core/domain/garment.ts';
 import type { Outfit } from '../../core/domain/outfit.ts';
-import { createDefaultUserProfile, type UserStyleProfile } from '../../core/domain/profile.ts';
+import {
+  createDefaultUserProfile,
+  type RecommendationFeedback,
+  type UserStyleProfile,
+} from '../../core/domain/profile.ts';
 import type { WearLog } from '../../core/domain/wearLog.ts';
 import type { BackupExportResult, BackupImportSummary } from '../../core/ports/backupPort.ts';
 import type { BlobRecord } from '../../core/ports/repositories.ts';
@@ -20,6 +25,7 @@ import {
   applyCullingDecision as applyCullingDecisionToGarment,
   type CullingDecision,
 } from '../../core/services/cullingEngine.ts';
+import { createNeedItem, type SaveNeedInput } from '../../core/services/gapAnalyzer.ts';
 import {
   INITIAL_WARDROBE_FILTER,
   type WardrobeFilterState,
@@ -83,6 +89,20 @@ export interface LogWearResult {
   message?: string;
 }
 
+export interface StudioDraftPayload {
+  garmentIds: string[];
+  scenario: ScenarioTag;
+  season: SeasonTag;
+  explanation?: string;
+}
+
+export interface RecordFeedbackInput {
+  garmentIdsSignature: string;
+  scenario: ScenarioTag;
+  vote: 'like' | 'dislike';
+  reasonTag?: 'color' | 'fit' | 'formality' | 'season';
+}
+
 const EMPTY_SUMMARY: StorageSummary = {
   garmentCount: 0,
   activeCount: 0,
@@ -101,6 +121,9 @@ interface WardrobeStoreState {
   outfits: Outfit[];
   wearLogs: WearLog[];
   profile: UserStyleProfile;
+  feedback: RecommendationFeedback[];
+  needs: NeedItem[];
+  studioDraft: StudioDraftPayload | null;
   storageSummary: StorageSummary;
   filter: WardrobeFilterState;
   notice: string | null;
@@ -123,10 +146,17 @@ interface WardrobeStoreState {
   saveOutfit: (input: SaveOutfitInput) => Promise<Outfit>;
   deleteOutfit: (id: string) => Promise<void>;
   toggleOutfitFavorite: (id: string) => Promise<void>;
+  setStudioDraft: (draft: StudioDraftPayload | null) => void;
 
   logWear: (input: LogWearInput) => Promise<LogWearResult>;
   deleteWearLog: (id: string) => Promise<void>;
   updateCullingThresholds: (minWeeksInSeason: number, maxWearsToFlag: number) => Promise<void>;
+
+  updateProfile: (profile: UserStyleProfile) => Promise<void>;
+  recordFeedback: (input: RecordFeedbackInput) => Promise<void>;
+  removeFeedback: (id: string) => Promise<void>;
+  saveNeed: (input: SaveNeedInput) => Promise<NeedItem>;
+  deleteNeed: (id: string) => Promise<void>;
 
   exportBackup: () => Promise<BackupExportResult>;
   inspectBackup: (file: File) => Promise<{ valid: boolean; errors: string[]; manifest?: BackupManifest }>;
@@ -151,6 +181,9 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
   outfits: [],
   wearLogs: [],
   profile: createDefaultUserProfile(),
+  feedback: [],
+  needs: [],
+  studioDraft: null,
   storageSummary: EMPTY_SUMMARY,
   filter: { ...INITIAL_WARDROBE_FILTER },
   notice: null,
@@ -160,11 +193,13 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const seeded = await seedCatalogIfNeeded(uow);
-      const [garments, outfits, wearLogs, loadedProfile, storageSummary] = await Promise.all([
+      const [garments, outfits, wearLogs, loadedProfile, feedback, needs, storageSummary] = await Promise.all([
         uow.garments.getAll(),
         uow.outfits.getAll(),
         uow.wearLogs.getAll(),
         uow.profile.get(),
+        uow.feedback.getAll(),
+        uow.needs.getAll(),
         uow.getStorageSummary(),
       ]);
       const profile = loadedProfile ?? createDefaultUserProfile();
@@ -175,6 +210,8 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
         outfits: outfits.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
         wearLogs: wearLogs.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)),
         profile,
+        feedback: feedback.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+        needs: needs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
         storageSummary,
         notice: seeded ? '12 parçalık başlangıç erkek gardırop kataloğu yüklendi.' : null,
       });
@@ -188,18 +225,22 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
   },
 
   async refresh() {
-    const [garments, outfits, wearLogs, loadedProfile, storageSummary] = await Promise.all([
+    const [garments, outfits, wearLogs, loadedProfile, feedback, needs, storageSummary] = await Promise.all([
       uow.garments.getAll(),
       uow.outfits.getAll(),
       uow.wearLogs.getAll(),
       uow.profile.get(),
+      uow.feedback.getAll(),
+      uow.needs.getAll(),
       uow.getStorageSummary(),
     ]);
     set({
       garments,
       outfits: outfits.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
       wearLogs: wearLogs.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)),
-      profile: loadedProfile ?? get().profile,
+      profile: loadedProfile ?? createDefaultUserProfile(),
+      feedback: feedback.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      needs: needs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       storageSummary,
     });
   },
@@ -511,6 +552,10 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
     await get().refresh();
   },
 
+  setStudioDraft(draft) {
+    set({ studioDraft: draft });
+  },
+
   async logWear(input) {
     try {
       const existingLogs = await uow.wearLogs.getAll();
@@ -594,6 +639,71 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
     set({ notice: 'Sadeleştirme eşikleri güncellendi.' });
   },
 
+  async updateProfile(profile) {
+    const nextProfile: UserStyleProfile = {
+      ...profile,
+      id: 'default',
+      updatedAt: new Date().toISOString(),
+    };
+    await uow.profile.put(nextProfile);
+    await get().refresh();
+    set({ notice: 'Kişisel stil ve vücut profiliniz kaydedildi.' });
+  },
+
+  async recordFeedback(input) {
+    const existing = get().feedback.find(
+      (f) =>
+        f.garmentIdsSignature === input.garmentIdsSignature &&
+        f.scenario === input.scenario,
+    );
+    const record: RecommendationFeedback = {
+      id: existing?.id ?? makeBlobId('fb'),
+      garmentIdsSignature: input.garmentIdsSignature,
+      scenario: input.scenario,
+      vote: input.vote,
+      reasonTag: input.vote === 'dislike' ? input.reasonTag : undefined,
+      createdAt: new Date().toISOString(),
+    };
+    await uow.feedback.put(record);
+    await get().refresh();
+    set({
+      notice:
+        input.vote === 'like'
+          ? 'Geri bildiriminiz kaydedildi; benzer kombinlere öncelik verilecek.'
+          : 'Geri bildiriminiz kaydedildi; bu kombinin ağırlığı düşürüldü.',
+    });
+  },
+
+  async removeFeedback(id) {
+    await uow.feedback.delete(id);
+    await get().refresh();
+  },
+
+  async saveNeed(input) {
+    const existing = input.id ? get().needs.find((n) => n.id === input.id) : undefined;
+    const item = createNeedItem({
+      ...input,
+      createdAt: existing?.createdAt ?? input.createdAt,
+    });
+    await uow.needs.put(item);
+    await get().refresh();
+    set({
+      notice: existing
+        ? `"${item.title}" ihtiyaç kaydı güncellendi.`
+        : `"${item.title}" ihtiyaç listenize eklendi.`,
+    });
+    return item;
+  },
+
+  async deleteNeed(id) {
+    const existing = get().needs.find((n) => n.id === id);
+    await uow.needs.delete(id);
+    await get().refresh();
+    if (existing) {
+      set({ notice: `"${existing.title}" ihtiyaç listesinden kaldırıldı.` });
+    }
+  },
+
   async exportBackup() {
     const result = await backupAdapter.exportBackup();
     set({ notice: `Tam yedek hazırlandı: ${result.filename}` });
@@ -605,8 +715,8 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
   },
 
   async importBackup(file, mode) {
-    blobUrlCache.clear();
     const summary = await backupAdapter.importBackup(file, mode);
+    blobUrlCache.clear();
     await get().refresh();
     set({
       notice:

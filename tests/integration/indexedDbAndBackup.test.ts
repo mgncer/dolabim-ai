@@ -58,38 +58,93 @@ describe('IndexedDB persistence and .dolabim.zip full backup round-trip', () => 
       );
     }
 
+    // 2b. Save custom style profile, advisor feedback, and a personal NeedItem
+    await uow.profile.put({
+      id: 'default',
+      ageRange: '35-44',
+      heightCm: 180,
+      weightKg: 78,
+      preferredFits: ['regular', 'relaxed'],
+      styleArchetypes: ['minimalist', 'smart_casual'],
+      likedColors: ['navy', 'beige'],
+      avoidedColors: ['terracotta'],
+      avoidedFits: ['slim'],
+      weeklyLifeMix: {
+        workDressCode: 'smart_casual',
+        workDaysPerWeek: 4,
+        weekendStyle: 'relaxed',
+        specialOccasionFrequency: 'monthly',
+      },
+      cullingThresholds: {
+        minWeeksInSeason: 10,
+        maxWearsToFlag: 1,
+      },
+      updatedAt: '2026-12-30T07:00:00.000Z',
+    });
+    await uow.feedback.put({
+      id: 'fb_test_1',
+      garmentIdsSignature: 'user_g_1,user_g_2',
+      scenario: 'work',
+      vote: 'like',
+      createdAt: '2026-12-30T07:05:00.000Z',
+    });
+    await uow.needs.put({
+      id: 'need_test_1',
+      title: 'Siyah Deri Derby',
+      category: 'footwear',
+      suggestedColor: 'black',
+      reason: 'Özel gün eksiği',
+      unlockedOutfitsEstimate: 6,
+      targetScenarios: ['special', 'theater'],
+      createdAt: '2026-12-30T07:10:00.000Z',
+    });
+
     // 3. Close and reopen database (simulates page reload persistence)
     uow.close();
     db = createDolabimDb(dbName);
     uow = createIndexedDbRepositories(db);
     const afterReopen = await uow.garments.getAll();
     expect(afterReopen).toHaveLength(32);
+    expect((await uow.profile.get())?.heightCm).toBe(180);
+    expect(await uow.feedback.getAll()).toHaveLength(1);
+    expect(await uow.needs.getAll()).toHaveLength(1);
 
     // 4. Export full .dolabim.zip backup
     const backup = createZipBackupAdapter(uow);
     const exported = await backup.exportBackup(new Date('2026-12-30T08:00:00.000Z'));
     expect(exported.filename).toBe('dolabim-yedek-2026-12-30.dolabim.zip');
     expect(exported.manifest.counts.garments).toBe(32);
+    expect(exported.manifest.counts.feedback).toBe(1);
+    expect(exported.manifest.counts.needs).toBe(1);
     expect(exported.manifest.counts.blobs).toBe(12 + 40);
 
     // 5. Inspect backup validity
     const inspection = await backup.inspectBackup(exported.blob);
     expect(inspection.valid).toBe(true);
     expect(inspection.manifest?.counts.garments).toBe(32);
+    expect(inspection.manifest?.counts.needs).toBe(1);
 
     // 6. Wipe database completely and verify empty
     await uow.clearAll({ preserveMeta: false });
     expect(await uow.garments.getAll()).toHaveLength(0);
     expect(await uow.blobs.getAll()).toHaveLength(0);
+    expect(await uow.needs.getAll()).toHaveLength(0);
+    expect(await uow.profile.get()).toBeNull();
 
     // 7. Restore from ZIP with 'replace' mode
     const summary = await backup.importBackup(exported.blob, 'replace');
     expect(summary.garmentsImported).toBe(32);
     expect(summary.blobsImported).toBe(52);
+    expect(summary.feedbackImported).toBe(1);
+    expect(summary.needsImported).toBe(1);
+    expect(summary.profileRestored).toBe(true);
 
-    // Verify metadata and exact binary blob equality
+    // Verify metadata, profile, needs, feedback, and exact binary blob equality
     const restoredGarments = await uow.garments.getAll();
     expect(restoredGarments).toHaveLength(32);
+    expect((await uow.profile.get())?.avoidedColors).toEqual(['terracotta']);
+    expect((await uow.needs.getAll())[0]?.title).toBe('Siyah Deri Derby');
+    expect((await uow.feedback.getAll())[0]?.vote).toBe('like');
     const restoredBlob = await uow.blobs.get('orig_user_1');
     expect(restoredBlob).toBeDefined();
     expect(await readBytes(restoredBlob!.data)).toEqual(await readBytes(expectedFirstBlob));
