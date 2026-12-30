@@ -5,7 +5,9 @@ import {
   createGarment,
   type ArchiveReason,
   type CreateGarmentInput,
+  type CropBox,
   type Garment,
+  type GarmentColorKey,
   type LifecycleStatus,
 } from '../../core/domain/garment.ts';
 import type { BackupExportResult, BackupImportSummary } from '../../core/ports/backupPort.ts';
@@ -34,6 +36,17 @@ export interface AddGarmentBundle {
   input: Omit<CreateGarmentInput, 'originalImageBlobId' | 'processedImageBlobId'>;
   originalBlob: Blob;
   processedBlob: Blob;
+  alphaMaskBlob?: Blob;
+}
+
+export interface SaveGarmentCutoutInput {
+  processedBlob: Blob;
+  alphaMaskBlob: Blob;
+  rotationDeg: number;
+  cropBox: CropBox;
+  aspectRatio: number;
+  primaryColor?: GarmentColorKey;
+  primaryColorHex?: string;
 }
 
 const EMPTY_SUMMARY: StorageSummary = {
@@ -64,6 +77,7 @@ interface WardrobeStoreState {
 
   addGarmentBundles: (bundles: AddGarmentBundle[]) => Promise<Garment[]>;
   updateGarment: (garment: Garment) => Promise<void>;
+  saveGarmentCutout: (id: string, payload: SaveGarmentCutoutInput) => Promise<void>;
   setLifecycleStatus: (id: string, status: LifecycleStatus, archiveReason?: ArchiveReason) => Promise<void>;
   toggleFavorite: (id: string) => Promise<void>;
   deleteGarment: (id: string) => Promise<void>;
@@ -168,12 +182,25 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
         createdAt,
       });
 
+      let alphaMaskBlobId: string | undefined;
+      if (bundle.alphaMaskBlob) {
+        alphaMaskBlobId = makeBlobId('mask');
+        blobRecords.push({
+          id: alphaMaskBlobId,
+          mimeType: bundle.alphaMaskBlob.type || 'image/png',
+          sizeBytes: bundle.alphaMaskBlob.size,
+          data: bundle.alphaMaskBlob,
+          createdAt,
+        });
+      }
+
       garmentsToSave.push(
         createGarment(
           {
             ...bundle.input,
             originalImageBlobId: origBlobId,
             processedImageBlobId: procBlobId,
+            alphaMaskBlobId,
             createdAt,
           },
           createdAt,
@@ -201,6 +228,71 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
     await uow.garments.put(updated);
     await get().refresh();
     set({ notice: `"${updated.name}" güncellendi.` });
+  },
+
+  async saveGarmentCutout(id, payload) {
+    const current = get().garments.find((g) => g.id === id);
+    if (!current) return;
+
+    const nowIso = new Date().toISOString();
+    const newProcId = makeBlobId('proc');
+    const newMaskId = makeBlobId('mask');
+
+    await uow.blobs.putMany([
+      {
+        id: newProcId,
+        mimeType: payload.processedBlob.type || 'image/png',
+        sizeBytes: payload.processedBlob.size,
+        data: payload.processedBlob,
+        createdAt: nowIso,
+      },
+      {
+        id: newMaskId,
+        mimeType: payload.alphaMaskBlob.type || 'image/png',
+        sizeBytes: payload.alphaMaskBlob.size,
+        data: payload.alphaMaskBlob,
+        createdAt: nowIso,
+      },
+    ]);
+
+    const updated: Garment = {
+      ...current,
+      // originalImageBlobId is NEVER overwritten
+      processedImageBlobId: newProcId,
+      alphaMaskBlobId: newMaskId,
+      rotationDeg: payload.rotationDeg,
+      cropBox: payload.cropBox,
+      aspectRatio: payload.aspectRatio,
+      primaryColor: payload.primaryColor ?? current.primaryColor,
+      primaryColorHex: payload.primaryColorHex ?? current.primaryColorHex,
+      updatedAt: nowIso,
+    };
+
+    await uow.garments.put(updated);
+
+    // Clean up obsolete processed/mask blobs that are no longer referenced anywhere
+    const all = await uow.garments.getAll();
+    const stillUsed = new Set<string>();
+    for (const g of all) {
+      stillUsed.add(g.originalImageBlobId);
+      stillUsed.add(g.processedImageBlobId);
+      if (g.alphaMaskBlobId) stillUsed.add(g.alphaMaskBlobId);
+    }
+    const staleIds: string[] = [];
+    for (const candidate of [current.processedImageBlobId, current.alphaMaskBlobId]) {
+      if (candidate && !stillUsed.has(candidate)) {
+        staleIds.push(candidate);
+      }
+    }
+    if (staleIds.length > 0) {
+      await uow.blobs.deleteMany(staleIds);
+    }
+
+    await get().refresh();
+    for (const staleId of staleIds) {
+      blobUrlCache.invalidate(staleId);
+    }
+    set({ notice: `"${updated.name}" şeffaf kesimi kaydedildi (orijinal korundu).` });
   },
 
   async setLifecycleStatus(id, status, archiveReason) {

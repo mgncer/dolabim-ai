@@ -7,5 +7,6 @@ upload/
 node_modules/
 dist/
 coverage/
+public/ort/
 *.local
 *.log

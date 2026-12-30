@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Archive, ArchiveRestore, Heart, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Heart, Scissors, Trash2 } from 'lucide-react';
 import {
   ARCHIVE_REASON_LABELS,
   CATEGORY_LABELS,
@@ -31,6 +31,8 @@ import {
 } from '../../../core/domain/garment.ts';
 import { BlobImage } from '../../components/BlobImage.tsx';
 import { EditorialDialog } from '../../components/EditorialDialog.tsx';
+import { uow, useWardrobeStore } from '../../state/useWardrobeStore.ts';
+import { CutoutStudioDialog } from './CutoutStudioDialog.tsx';
 
 type PreviewBg = 'white' | 'dark' | 'checker';
 
@@ -47,12 +49,16 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
   onSave,
   onDelete,
 }) => {
+  const saveGarmentCutout = useWardrobeStore((s) => s.saveGarmentCutout);
   const [draft, setDraft] = useState<Garment | null>(garment);
   const [previewBg, setPreviewBg] = useState<PreviewBg>('white');
   const [showOriginal, setShowOriginal] = useState(false);
   const [priceText, setPriceText] = useState('');
   const [customScenario, setCustomScenario] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [cutoutOpen, setCutoutOpen] = useState(false);
+  const [cutoutOriginalBlob, setCutoutOriginalBlob] = useState<Blob | null>(null);
+  const [cutoutMaskBlob, setCutoutMaskBlob] = useState<Blob | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -63,6 +69,9 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
       setShowOriginal(false);
       setPreviewBg('white');
       setConfirmDeleteOpen(false);
+      setCutoutOpen(false);
+      setCutoutOriginalBlob(null);
+      setCutoutMaskBlob(null);
       setFormError(null);
       setCustomScenario('');
     } else {
@@ -71,6 +80,21 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
   }, [garment]);
 
   if (!draft) return null;
+
+  const openCutoutStudio = async () => {
+    setFormError(null);
+    const [origRec, maskRec] = await Promise.all([
+      uow.blobs.get(draft.originalImageBlobId),
+      draft.alphaMaskBlobId ? uow.blobs.get(draft.alphaMaskBlobId) : Promise.resolve(undefined),
+    ]);
+    if (!origRec) {
+      setFormError('Orijinal görsel dosyası bulunamadı.');
+      return;
+    }
+    setCutoutOriginalBlob(origRec.data);
+    setCutoutMaskBlob(maskRec?.data ?? null);
+    setCutoutOpen(true);
+  };
 
   const hasSeparateOriginal = draft.originalImageBlobId !== draft.processedImageBlobId;
 
@@ -292,8 +316,17 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
               )}
             </div>
 
+            <button
+              type="button"
+              onClick={() => void openCutoutStudio()}
+              className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-primary)] bg-white px-4 text-xs sm:text-sm font-medium text-[var(--accent-primary)] hover:bg-[#F3F5F8] transition-colors cursor-pointer"
+            >
+              <Scissors className="h-4 w-4" />
+              Arka Planı Temizle / Düzenle
+            </button>
+
             <p className="text-[11px] leading-relaxed text-[var(--ink-muted)]">
-              Beyaz ve açık renkli parçalarda kesim kenarlarını <strong>Koyu</strong> veya <strong>Dama</strong> zeminde kontrol edebilirsiniz. Yerel arka plan silme ve Sil/Geri Getir fırçası Faz 2&apos;de eklenecektir.
+              Beyaz ve açık renkli parçalarda kesim kenarlarını <strong>Koyu</strong> veya <strong>Dama</strong> zeminde kontrol edebilirsiniz. Orijinal fotoğrafınız her zaman ayrı saklanır.
             </p>
           </div>
 
@@ -622,6 +655,41 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
           <strong>{draft.name}</strong> kaydı ve yalnızca bu parçaya bağlı görsel dosyalar cihazınızdan kaldırılacaktır.
         </p>
       </EditorialDialog>
+
+      <CutoutStudioDialog
+        open={cutoutOpen}
+        title={draft.name}
+        originalBlob={cutoutOriginalBlob}
+        initialMaskBlob={cutoutMaskBlob}
+        initialRotationDeg={draft.rotationDeg}
+        initialCropBox={draft.cropBox}
+        onClose={() => setCutoutOpen(false)}
+        onSave={async (payload) => {
+          await saveGarmentCutout(draft.id, {
+            processedBlob: payload.processedBlob,
+            alphaMaskBlob: payload.alphaMaskBlob,
+            rotationDeg: payload.rotationDeg,
+            cropBox: payload.cropBox,
+            aspectRatio: payload.aspectRatio,
+          });
+          const latest = await uow.garments.getById(draft.id);
+          if (latest) {
+            setDraft((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    processedImageBlobId: latest.processedImageBlobId,
+                    alphaMaskBlobId: latest.alphaMaskBlobId,
+                    rotationDeg: latest.rotationDeg,
+                    cropBox: latest.cropBox,
+                    aspectRatio: latest.aspectRatio,
+                    updatedAt: latest.updatedAt,
+                  }
+                : prev,
+            );
+          }
+        }}
+      />
     </>
   );
 };

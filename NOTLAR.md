@@ -32,7 +32,7 @@ Bu dosya fazlar arası mimari kararları, kütüphane lisanslarını, test sonu�
 |---|---|---|
 | **Faz 0** | ✅ Tamamlandı | Ortam denetimi ve `docs/design-v1.md` onaylandı |
 | **Faz 1** | ✅ Tamamlandı | Proje iskeleti, `src/core/`, IndexedDB + `.dolabim.zip` yedek, 12 parçalık şeffaf PNG katalog, Dolap & toplu yükleme UI |
-| **Faz 2** | ⏳ Bekliyor | Web Worker ONNX arka plan silme, Sil/Geri Getir fırçası, döndürme/kırpma, karşılaştırma perdesi |
+| **Faz 2** | ✅ Tamamlandı | Web Worker ONNX (`onnxruntime-web`) yerel arka plan silme, Cache API önbellek, Sil/Geri Getir maske fırçası, döndürme/kırpma, karşılaştırma perdesi |
 | **Faz 3** | ⏳ Bekliyor | Tek beyaz tuval Kombin Stüdyosu, Giydim günlüğü, Analiz ve mevsim-duyarlı Eleme/Arşiv |
 | **Faz 4** | ⏳ Bekliyor | Stil & Vücut Profili, Açıklanabilir Stil Motoru, Boşluk/İhtiyaç Analizi, PWA ve son test |
 
@@ -47,4 +47,19 @@ Bu dosya fazlar arası mimari kararları, kütüphane lisanslarını, test sonu�
   - Yedek İndirme: `Profil & Yedekleme` ekranında `dolabim-yedek-2026-12-30.dolabim.zip` (`7.56 MB`) başarıyla indirildi.
   - **Görsel Katalog Kalite Kontrolü:** 12 şeffaf PNG (`public/catalog/`) hem beyaz `#FFFFFF` hem koyu antrasit `#1E2024` zeminde doğrulandı; `cat_02_desenli_triko.png` gradyan duyarlı flood-fill ile yeniden temizlendi (`knit_check.png`).
   - **Bilinen Ortam Notu:** Bulut tarayıcı sandbox'ında `upload_files` dosya yükleme izni kısıtlı olduğundan (`browser_sandbox/uploads` erişilemiyor), etkileşimli 20 dosya yükleme ve yedekten geri yükleme akışı `tests/integration/indexedDbAndBackup.test.ts` entegrasyon testiyle uçtan uca doğrulanmıştır.
-- **Sonraki İyileştirme Fırsatı (Faz 2 başında):** `src/ui/state/useWardrobeStore.ts` ve `catalogSeeder.ts` korunarak Web Worker tabanlı `IS-Net` / `U-2-Netp` ONNX/WASM-WebGPU segmentasyon, Sil/Geri Getir maske fırçası ve Orijinal ↔ İşlenmiş kaydırmalı karşılaştırma perdesi eklenecektir.
+
+## Faz 2 Doğrulama Notları
+
+- **Konteyner İnceleme CLI Kurulumu:** `claude` (`2.1.358`) ve `codex` (`0.180.0`) global olarak kuruldu (`npm install -g`). Not: `ANTHROPIC_API_KEY` ve `OPENAI_API_KEY` ortam değişkenleri henüz tanımlı olmadığından API anahtarı eklendikten sonra yerel faz sonu denetimlerinde kullanılabilirler.
+- **Teknik Karar (ONNX Runtime Web Doğrudan Kullanımı):** Hugging Face üzerindeki `BritishWerewolf/IS-Net` (`178.6 MB`, `1024×1024`, `std=[1,1,1]`) ve `BritishWerewolf/U-2-Netp` (`4.57 MB`, `320×320`, `std=[0.229,0.224,0.225]`) modelleri `model_type: "u2net"` şemasına sahip olduğundan `@huggingface/transformers` ek bağımlılığı yerine doğrudan **`onnxruntime-web` (MIT)** + yerel **Cache API** akışlı indiricisi kullanıldı. `ort.env.wasm.wasmPaths` nesne biçimiyle (`{ wasm: '/ort/ort-wasm-simd-threaded.jsep.wasm' }`) yapılandırıldı; böylece Vite dev sunucusunda `/public/*.mjs?import` hatası ortadan kaldırıldı.
+- **Otomatik Doğrulama:** `pnpm typecheck` 0 hata, `pnpm test` **6/6 dosya, 15/15 test geçti** (`maskPostProcessor.test.ts` ve `coreIsolation.test.ts` dahil), `pnpm build` **2.75 s** temiz derleme (`segmentation.worker-*.js` ayrı ES modül).
+- **12 Gerçek Arka Planlı Kıyafet Fotoğrafı Benchmark (`BritishWerewolf/U-2-Netp`, WASM CPU):**
+  - 12/12 fotoğraf **3.5 – 4.0 sn / görsel** hızında işlendi.
+  - **11/12 kusursuz kesim:** Beyaz tişört (`4044 ms`), desenli jakar triko (`3825 ms`), açık mavi Oxford, lacivert blazer, camel kaban, zeytin overshirt, taş chino, indigo jean, antrasit pantolon, kahve loafer ve beyaz sneaker.
+  - **Dürüst kenar vakası (1/12):** `cat_12_kahve_kemer` (`3746 ms`) iç kapalı beyaz boşluğu, *"Beyaz kumaş / iç detay koruma"* açıkken yarı opak korundu (`interior_recovered_px: 102`). Çözüm: kemer/çanta sapı gibi kasıtlı deliklerde iç detay korumasını kapatmak veya `Sil (Erase)` fırçasıyla tek dokunuşta açmak.
+- **Canlı Tarayıcı Doğrulaması (`http://127.0.0.1:5173`):**
+  - `Beyaz Ağır Gramaj Tişört` üzerinde gerçek `Arka Planı Otomatik Sil` çalıştırıldı: **`Tamamlandı (7.2 sn · WASM) · 100%`**, 0 konsol hatası, 0 ağ hatası.
+  - `Profil` -> `Yerel AI Segmentasyon Modelleri (Cache API)` altında **`Önbellekte (4.36 MB)`** doğrulandı.
+  - `Geri al` (Undo), `Perde Karşılaştır` + `Koyu` zemin, `Yan Yana`, döndürme + kaydet + `Orijinali Göster` ve mobil `390×844` taşmasızlık doğrulandı.
+- **Bağımsız Kod İncelemesi (`Phase 2 Code Reviewer`):** Tüm Yüksek/Orta bulgular giderildi (`CutoutStudioDialog` async yarış koruması, `Escape` kilidi, negatif açı modülü, `Undo/Redo` kırpma senkronizasyonu, `aspectRatio` kırpma/fırça koordinat hizalaması, `BatchUploadDialog` iptal + Object URL sızıntı koruması, worker tensör `.dispose()` + `webGpuFailed` kalıcılığı, `saveGarmentCutout` URL iptal zamanlaması ve `GarmentDetailDialog` kaydedilmemiş form koruması).
+

@@ -1,6 +1,8 @@
-import React, { useRef, useState } from 'react';
-import { Download, Database, RotateCcw, Trash2, Upload } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Cpu, Download, Database, RotateCcw, Trash2, Upload } from 'lucide-react';
 import type { BackupImportMode, BackupManifest } from '../../../core/domain/backup.ts';
+import type { ModelCacheStatus, SegmentationModelId } from '../../../core/ports/segmentationPort.ts';
+import { sharedSegmenter } from '../../../adapters/vision/onnxSegmenterAdapter.ts';
 import { EditorialDialog } from '../../components/EditorialDialog.tsx';
 import { useWardrobeStore } from '../../state/useWardrobeStore.ts';
 
@@ -39,6 +41,33 @@ export const ProfileBackupView: React.FC = () => {
   const [pendingManifest, setPendingManifest] = useState<BackupManifest | null>(null);
   const [importMode, setImportMode] = useState<BackupImportMode>('replace');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [modelStatuses, setModelStatuses] = useState<ModelCacheStatus[]>([]);
+
+  const refreshModelStatuses = useCallback(async () => {
+    try {
+      const statuses = await sharedSegmenter.getCacheStatuses();
+      setModelStatuses(statuses);
+    } catch {
+      setModelStatuses([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshModelStatuses();
+  }, [refreshModelStatuses]);
+
+  const handleClearModel = async (modelId?: SegmentationModelId) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await sharedSegmenter.clearCache(modelId);
+      await refreshModelStatuses();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Model önbelleği temizlenemedi.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const seedCount = garments.filter((g) => g.isSeedCatalog).length;
 
@@ -136,6 +165,56 @@ export const ProfileBackupView: React.FC = () => {
             </dd>
           </div>
         </dl>
+      </section>
+
+      {/* Yerel AI Segmentasyon Modelleri (Cache API) */}
+      <section className="rounded-xl border border-[var(--border-hairline)] bg-white p-5 flex flex-col gap-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-medium text-[var(--ink-primary)]">
+            <Cpu className="h-4 w-4 text-[var(--ink-secondary)]" />
+            <h2>Yerel AI Segmentasyon Modelleri (Cache API)</h2>
+          </div>
+          {modelStatuses.some((m) => m.cached) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleClearModel()}
+              className="text-xs font-medium text-[#9B2C2C] hover:underline cursor-pointer disabled:opacity-50"
+            >
+              Önbelleği Temizle
+            </button>
+          )}
+        </div>
+        <p className="text-xs text-[var(--ink-muted)]">
+          Modeller yalnızca ilk arka plan silme işleminde tarayıcınıza indirilir ve çevrimdışı kullanım için yerel önbellekte saklanır.
+        </p>
+        <ul className="divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
+          {modelStatuses.map((m) => (
+            <li key={m.modelId} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <p className="font-medium text-[var(--ink-primary)]">{m.label}</p>
+                <p className="text-[var(--ink-muted)]">
+                  Lisans: {m.license} · Tahmini boyut: ~{m.approxSizeMB} MB
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className={`tabular-nums font-medium ${m.cached ? 'text-[#1F6A4A]' : 'text-[var(--ink-muted)]'}`}>
+                  {m.cached ? `Önbellekte (${formatBytes(m.sizeBytes)})` : 'Henüz indirilmedi'}
+                </span>
+                {m.cached && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleClearModel(m.modelId)}
+                    className="rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[#F3F1EC] cursor-pointer"
+                  >
+                    Sil
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
       </section>
 
       {/* Tam Yedek Dışa / İçe Aktarma */}
@@ -238,7 +317,7 @@ export const ProfileBackupView: React.FC = () => {
           Kişisel Stil &amp; Vücut Profili
         </h2>
         <p className="mt-1 text-xs leading-relaxed text-[var(--ink-secondary)]">
-          Yaş aralığı, boy, kilo, beden, tercih edilen/kaçınılan kalıp ve renkler, haftalık yaşam dağılımı ve yerel AI model önbellek yönetimi planlanan sıradaki fazlarda açılacaktır.
+          Yaş aralığı, boy, kilo, beden, tercih edilen/kaçınılan kalıp ve renkler ile haftalık yaşam dağılımı Faz 4&apos;te açılacaktır.
         </p>
       </section>
 

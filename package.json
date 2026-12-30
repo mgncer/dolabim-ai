@@ -4,6 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "copy:ort": "node scripts/copy-ort-assets.mjs",
+    "postinstall": "node scripts/copy-ort-assets.mjs",
+    "predev": "node scripts/copy-ort-assets.mjs",
+    "prebuild": "node scripts/copy-ort-assets.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
@@ -15,6 +19,7 @@
     "dexie": "^4.4.7",
     "fflate": "^0.8.4",
     "lucide-react": "^1.96.0",
+    "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.1"
