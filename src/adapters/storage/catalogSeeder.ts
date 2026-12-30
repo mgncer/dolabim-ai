@@ -258,7 +258,8 @@ function measureBlobAspectRatio(blob: Blob): Promise<number> {
 }
 
 async function fetchCatalogBlob(filename: string): Promise<Blob> {
-  const response = await fetch(`/catalog/${filename}`);
+  const baseUrl = (import.meta.env?.BASE_URL ?? '/').replace(/\/$/, '');
+  const response = await fetch(`${baseUrl}/catalog/${filename}`);
   if (!response.ok) {
     throw new Error(`Örnek katalog görseli yüklenemedi: ${filename} (${response.status})`);
   }

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlignCenterVertical,
   Crop,
   Eraser,
   Paintbrush,
@@ -10,7 +11,7 @@ import {
   Sparkles,
   Undo2,
 } from 'lucide-react';
-import type { CropBox, GarmentColorKey } from '../../../core/domain/garment.ts';
+import type { CropBox, GarmentCategory, GarmentColorKey } from '../../../core/domain/garment.ts';
 import {
   SEGMENTATION_MODEL_ORDER,
   SEGMENTATION_MODELS,
@@ -20,6 +21,7 @@ import {
 import {
   applyMaskToRgba,
   computeAlphaBoundingBox,
+  estimateMaskAlignmentAngle,
   normalizeCropBox,
   paintBrushStrokeOnMask,
   preserveInteriorDetails,
@@ -49,6 +51,7 @@ export interface CutoutSavePayload {
 interface CutoutStudioDialogProps {
   open: boolean;
   title: string;
+  garmentCategory?: GarmentCategory;
   originalBlob: Blob | null;
   initialMaskBlob?: Blob | null;
   initialRotationDeg?: number;
@@ -87,6 +90,7 @@ function cropBoxFromMargins(m: CropMarginsPct, w: number, h: number): CropBox {
 export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
   open,
   title,
+  garmentCategory,
   originalBlob,
   initialMaskBlob = null,
   initialRotationDeg = 0,
@@ -113,7 +117,7 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
   const [processedPreviewUrl, setProcessedPreviewUrl] = useState<string | null>(null);
 
   const [modelId, setModelId] = useState<SegmentationModelId>(() => getRecommendedModelId());
-  const [preserveInterior, setPreserveInterior] = useState(true);
+  const [preserveInterior, setPreserveInterior] = useState(() => garmentCategory !== 'accessory');
   const [mode, setMode] = useState<StudioMode>('edit');
   const [previewBg, setPreviewBg] = useState<PreviewBg>('checker');
   const [sliderPos, setSliderPos] = useState(50);
@@ -129,6 +133,7 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
   const [running, setRunning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [alignNotice, setAlignNotice] = useState<string | null>(null);
   const [undoCount, setUndoCount] = useState(0);
   const [redoCount, setRedoCount] = useState(0);
 
@@ -294,6 +299,8 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
       return;
     }
     setRotationDeg(initialRotationDeg);
+    setPreserveInterior(garmentCategory !== 'accessory');
+    setAlignNotice(null);
     setMode('edit');
     setProgress(null);
     void loadSourceFrame(initialRotationDeg, initialMaskBlob ?? null, initialCropBox);
@@ -341,6 +348,7 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
     if (!frame || running) return;
     setRunning(true);
     setError(null);
+    setAlignNotice(null);
     try {
       const result = await sharedSegmenter.segment(
         {
@@ -380,7 +388,80 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
     if (running || saving) return;
     const wrapped = ((((nextDeg + 180) % 360) + 360) % 360) - 180;
     setRotationDeg(wrapped);
+    setAlignNotice(null);
     await loadSourceFrame(wrapped, null);
+  };
+
+  const handleAutoAlign = async () => {
+    const frame = sourceFrameRef.current;
+    const mask = activeMaskRef.current;
+    if (!frame || !mask || running || saving) return;
+
+    const estimate = estimateMaskAlignmentAngle(mask, frame.width, frame.height);
+    if (!estimate.reliable) {
+      setAlignNotice(
+        estimate.foregroundRatio > 0.96
+          ? 'Eğim tahmini için önce "Arka Planı Otomatik Sil" çalıştırın.'
+          : 'Parça simetrik veya zaten dengeli; manuel açı sürgüsüyle ince ayar yapabilirsiniz.',
+      );
+      return;
+    }
+
+    if (Math.abs(estimate.correctionDeg) < 1) {
+      setAlignNotice('Parça zaten dikey/yatay eksende hizalı (0° sapma).');
+      return;
+    }
+
+    const hadSegmentation = rawModelMaskRef.current !== null;
+    const nextDeg = ((((rotationDeg + estimate.correctionDeg + 180) % 360) + 360) % 360) - 180;
+    setRotationDeg(nextDeg);
+    await loadSourceFrame(nextDeg, null);
+
+    if (hadSegmentation) {
+      const rotatedFrame = sourceFrameRef.current;
+      if (rotatedFrame) {
+        setRunning(true);
+        setError(null);
+        try {
+          const result = await sharedSegmenter.segment(
+            {
+              rgba: rotatedFrame.rgba,
+              width: rotatedFrame.width,
+              height: rotatedFrame.height,
+              modelId,
+            },
+            (p) => {
+              if (isOpenRef.current) setProgress(p);
+            },
+          );
+          if (isOpenRef.current && sourceFrameRef.current === rotatedFrame) {
+            rawModelMaskRef.current = new Uint8ClampedArray(result.rawMask);
+            applyPostProcessAndSync(result.rawMask, preserveInterior);
+          }
+        } catch {
+          // Keep rotated frame even if re-segmentation fails
+        } finally {
+          if (isOpenRef.current) setRunning(false);
+        }
+      }
+    } else if (sourceFrameRef.current && activeMaskRef.current) {
+      const autoCrop = computeAlphaBoundingBox(
+        activeMaskRef.current,
+        sourceFrameRef.current.width,
+        sourceFrameRef.current.height,
+        { padRatio: 0.04 },
+      );
+      setMargins(
+        marginsFromCropBox(
+          autoCrop,
+          sourceFrameRef.current.width,
+          sourceFrameRef.current.height,
+        ),
+      );
+    }
+
+    const sign = estimate.correctionDeg > 0 ? '+' : '';
+    setAlignNotice(`Eğim otomatik düzeltildi (${sign}${estimate.correctionDeg}° → toplam ${nextDeg}°).`);
   };
 
   const handleAutoCrop = () => {
@@ -586,16 +667,6 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
                   </option>
                 ))}
               </select>
-
-              <label className="inline-flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer select-none px-1">
-                <input
-                  type="checkbox"
-                  checked={preserveInterior}
-                  disabled={running}
-                  onChange={(e) => handleToggleInterior(e.target.checked)}
-                />
-                <span>Beyaz kumaş / iç detay koruma</span>
-              </label>
             </div>
 
             <button
@@ -606,6 +677,38 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
             >
               <Sparkles className="h-4 w-4" />
               {running ? 'İşleniyor...' : 'Arka Planı Otomatik Sil'}
+            </button>
+          </div>
+
+          {/* İç Detay Koruma Anahtarı ve Kemer/Çanta İpucu */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-lg border border-[var(--border-hairline)] bg-white px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-[var(--ink-primary)]">
+                İç Detay Koruma{' '}
+                <span className="font-normal text-[var(--ink-muted)]">
+                  ({preserveInterior ? 'Açık' : 'Kapalı'})
+                </span>
+              </p>
+              <p className="mt-0.5 text-[11px] leading-snug text-[var(--ink-secondary)]">
+                Beyaz tişört, düğme ve açık desenler için <strong>açık</strong>; kemer, çanta sapı veya kol altı gibi kasıtlı iç boşluklar için <strong>kapalı</strong> tutun.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={preserveInterior}
+              aria-label="İç detay koruma"
+              disabled={running}
+              onClick={() => handleToggleInterior(!preserveInterior)}
+              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
+                preserveInterior ? 'bg-[var(--accent-primary)]' : 'bg-[#D6D3CB]'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                  preserveInterior ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
             </button>
           </div>
 
@@ -899,12 +1002,28 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
                 Döndürme &amp; Kırpma
               </h2>
 
+              <button
+                type="button"
+                disabled={running || saving || !frameSize.w}
+                onClick={() => void handleAutoAlign()}
+                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#D4C3A8] bg-[#FBF6EE] px-3 text-xs font-medium text-[#5B4323] hover:bg-[#F5EBD9] cursor-pointer disabled:opacity-40"
+              >
+                <AlignCenterVertical className="h-3.5 w-3.5" />
+                Otomatik Hizala (Eğim Düzelt)
+              </button>
+
+              {alignNotice && (
+                <p role="status" className="text-[11px] leading-snug text-[var(--accent-warm)]">
+                  {alignNotice}
+                </p>
+              )}
+
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={running || saving}
                   onClick={() => void handleRotate(rotationDeg - 90)}
-                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-hairline)] text-xs font-medium text-[var(--ink-primary)] hover:bg-[#F3F1EC] cursor-pointer disabled:opacity-40"
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-hairline)] text-xs font-medium text-[var(--ink-primary)] hover:bg-[#F3F1EC] cursor-pointer disabled:opacity-40"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   90° Sola
@@ -913,7 +1032,7 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
                   type="button"
                   disabled={running || saving}
                   onClick={() => void handleRotate(rotationDeg + 90)}
-                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-hairline)] text-xs font-medium text-[var(--ink-primary)] hover:bg-[#F3F1EC] cursor-pointer disabled:opacity-40"
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-hairline)] text-xs font-medium text-[var(--ink-primary)] hover:bg-[#F3F1EC] cursor-pointer disabled:opacity-40"
                 >
                   <RotateCw className="h-3.5 w-3.5" />
                   90° Sağa

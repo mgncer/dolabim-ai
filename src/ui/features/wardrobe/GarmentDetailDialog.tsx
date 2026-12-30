@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Archive, ArchiveRestore, Heart, Scissors, Trash2 } from 'lucide-react';
 import {
   ARCHIVE_REASON_LABELS,
@@ -32,7 +32,10 @@ import {
 import { BlobImage } from '../../components/BlobImage.tsx';
 import { EditorialDialog } from '../../components/EditorialDialog.tsx';
 import { uow, useWardrobeStore } from '../../state/useWardrobeStore.ts';
-import { CutoutStudioDialog } from './CutoutStudioDialog.tsx';
+
+const CutoutStudioDialog = lazy(() =>
+  import('./CutoutStudioDialog.tsx').then((m) => ({ default: m.CutoutStudioDialog })),
+);
 
 type PreviewBg = 'white' | 'dark' | 'checker';
 
@@ -656,40 +659,45 @@ export const GarmentDetailDialog: React.FC<GarmentDetailDialogProps> = ({
         </p>
       </EditorialDialog>
 
-      <CutoutStudioDialog
-        open={cutoutOpen}
-        title={draft.name}
-        originalBlob={cutoutOriginalBlob}
-        initialMaskBlob={cutoutMaskBlob}
-        initialRotationDeg={draft.rotationDeg}
-        initialCropBox={draft.cropBox}
-        onClose={() => setCutoutOpen(false)}
-        onSave={async (payload) => {
-          await saveGarmentCutout(draft.id, {
-            processedBlob: payload.processedBlob,
-            alphaMaskBlob: payload.alphaMaskBlob,
-            rotationDeg: payload.rotationDeg,
-            cropBox: payload.cropBox,
-            aspectRatio: payload.aspectRatio,
-          });
-          const latest = await uow.garments.getById(draft.id);
-          if (latest) {
-            setDraft((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    processedImageBlobId: latest.processedImageBlobId,
-                    alphaMaskBlobId: latest.alphaMaskBlobId,
-                    rotationDeg: latest.rotationDeg,
-                    cropBox: latest.cropBox,
-                    aspectRatio: latest.aspectRatio,
-                    updatedAt: latest.updatedAt,
-                  }
-                : prev,
-            );
-          }
-        }}
-      />
+      {cutoutOpen && (
+        <Suspense fallback={null}>
+          <CutoutStudioDialog
+            open={cutoutOpen}
+            title={draft.name}
+            garmentCategory={draft.category}
+            originalBlob={cutoutOriginalBlob}
+            initialMaskBlob={cutoutMaskBlob}
+            initialRotationDeg={draft.rotationDeg}
+            initialCropBox={draft.cropBox}
+            onClose={() => setCutoutOpen(false)}
+            onSave={async (payload) => {
+              await saveGarmentCutout(draft.id, {
+                processedBlob: payload.processedBlob,
+                alphaMaskBlob: payload.alphaMaskBlob,
+                rotationDeg: payload.rotationDeg,
+                cropBox: payload.cropBox,
+                aspectRatio: payload.aspectRatio,
+              });
+              const latest = await uow.garments.getById(draft.id);
+              if (latest) {
+                setDraft((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        processedImageBlobId: latest.processedImageBlobId,
+                        alphaMaskBlobId: latest.alphaMaskBlobId,
+                        rotationDeg: latest.rotationDeg,
+                        cropBox: latest.cropBox,
+                        aspectRatio: latest.aspectRatio,
+                        updatedAt: latest.updatedAt,
+                      }
+                    : prev,
+                );
+              }
+            }}
+          />
+        </Suspense>
+      )}
     </>
   );
 };

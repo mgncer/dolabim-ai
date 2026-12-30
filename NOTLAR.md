@@ -90,5 +90,19 @@ Bu dosya fazlar arası mimari kararları, kütüphane lisanslarını, test sonu�
   - Masaüstü (`1440×900`): 4 senaryoda 4'er gerekçeli kombin önerisi, `Kural Puan Dağılımı`, Beğen/Beğenme, `Harici AI'a Danış` (gizlilik kutusu varsayılan kapalı), `Stüdyo'da Aç` (5 katmanlı geçiş), `Profil` kaydı (`178 cm`, `76.5 kg`, `Bordo` kaçınılan), `Analiz -> İhtiyaçlar` (0 alışveriş/mağaza linki, CRUD) ve tam sayfa yenileme kalıcılığı doğrulandı.
   - Mobil (`390×844`): `Öneriler`, `Analiz -> İhtiyaçlar` (2×2 alt sekme ızgarası) ve `Profil` ekranlarında **0 px yatay taşma**, kesilen buton yok, Beğen/Beğenme çifti aynı satırda hizalı.
 
+## v1.1 — Performans, Kesim Stüdyosu İyileştirmesi ve Yayınlama/Mobil/Bulut Hazırlığı (Tamamlandı)
+- **Code-Splitting & İlk Açılış Optimizasyonu:**
+  - `App.tsx` içinde `StudioView`, `AdvisorView`, `AnalyticsView`, `ProfileBackupView`; `WardrobeView.tsx` içinde `BatchUploadDialog` ve `GarmentDetailDialog`; bu diyaloglar içinde `CutoutStudioDialog` `React.lazy` + `Suspense` ile ayrıştırıldı.
+  - `useWardrobeStore.ts` içinde `fflate` tabanlı `zipBackupAdapter` dinamik `import()` ile yalnızca yedekleme/geri yükleme anında yüklenecek şekilde tembel hale getirildi.
+  - **Ölçülen Paket Düşüşü:** Ana ilk açılış JS paketi `609.28 kB` (`174.19 kB` gzip) → **`392.16 kB` (`123.76 kB` gzip)** (`-217.12 kB` / **-%35.6** ham, **-%28.9** gzip); Vite 500 kB paket boyutu uyarısı tamamen kalktı.
+- **Kesim Stüdyosu (`CutoutStudioDialog.tsx` & `maskPostProcessor.ts`):**
+  - `estimateMaskAlignmentAngle` (2. merkezi moment / PCA ana eksen eğim kestirimi) ve tek tık **"Otomatik Hizala (Eğim Düzelt)"** butonu eklendi.
+  - **"İç Detay Koruma"** kontrolü belirgin bir `role="switch"` kartına yükseltildi; kemer/çanta sapı gibi kapalı iç boşluklar için net kullanım ipucu eklendi ve aksesuar kategorisinde varsayılan kapalı başlatıldı.
+- **Sıfır-Kurulum Yayınlama & Mobil/Bulut Hazırlığı:**
+  - `vite.config.ts` (`VITE_BASE_PATH`), `catalogSeeder.ts`, `main.tsx`, `index.html`, `public/manifest.webmanifest` ve `public/sw.js` (dinamik `self.registration.scope`) hem kök (`/`) hem alt-dizin (`/<repo>/`) yayınlamaya uyumlu hale getirildi.
+  - `.github/workflows/deploy-pages.yml`, `firebase.json`, `.firebaserc.example`, `package.json` (`build:gh-pages`, `deploy:firebase`), `capacitor.config.ts` ve [docs/deploy-and-mobile.md](docs/deploy-and-mobile.md) eklendi.
+  - `src/core/ports/repositories.ts` (`WardrobeUnitOfWork`) uyumlu opsiyonel local-first Firebase adaptör iskeleti (`src/adapters/firebase/firebaseConfig.ts`, `src/adapters/firebase/firebaseSyncAdapter.ts`) ve `firestore-rules-author` ile üretilmiş sıkı kullanıcı-izole `firebase/firestore.rules` eklendi.
+- **Otomatik Doğrulama:** `pnpm typecheck` 0 hata, `pnpm test` **13/13 dosya, 33/33 test geçti** (yeni `estimateMaskAlignmentAngle` ve `firebaseSyncAdapter` testleri dahil), `pnpm build` **3.09 sn** hatasız.
+
 
 

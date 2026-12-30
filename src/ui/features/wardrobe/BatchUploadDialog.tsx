@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Camera, ImagePlus, Scissors, Sparkles, Trash2, Upload } from 'lucide-react';
 import {
   CATEGORY_LABELS,
@@ -30,7 +30,10 @@ import { normalizeUploadFile } from '../../../adapters/vision/imageNormalize.ts'
 import { getRecommendedModelId, sharedSegmenter } from '../../../adapters/vision/onnxSegmenterAdapter.ts';
 import { EditorialDialog } from '../../components/EditorialDialog.tsx';
 import type { AddGarmentBundle } from '../../state/useWardrobeStore.ts';
-import { CutoutStudioDialog } from './CutoutStudioDialog.tsx';
+
+const CutoutStudioDialog = lazy(() =>
+  import('./CutoutStudioDialog.tsx').then((m) => ({ default: m.CutoutStudioDialog })),
+);
 
 interface QueuedUploadItem {
   tempId: string;
@@ -701,38 +704,42 @@ export const BatchUploadDialog: React.FC<BatchUploadDialogProps> = ({
         )}
       </div>
 
-      <CutoutStudioDialog
-        open={Boolean(studioTarget)}
-        title={studioTarget?.name ?? 'Kıyafet'}
-        originalBlob={studioTarget?.originalBlob ?? null}
-        initialMaskBlob={studioTarget?.alphaMaskBlob ?? null}
-        initialRotationDeg={studioTarget?.rotationDeg ?? 0}
-        initialCropBox={studioTarget?.cropBox}
-        onClose={() => setStudioTargetId(null)}
-        onSave={async (payload) => {
-          if (!studioTarget) return;
-          const nextUrl = URL.createObjectURL(payload.processedBlob);
-          setItems((prev) =>
-            prev.map((it) => {
-              if (it.tempId !== studioTarget.tempId) return it;
-              URL.revokeObjectURL(it.previewUrl);
-              return {
-                ...it,
-                previewUrl: nextUrl,
-                processedBlob: payload.processedBlob,
-                alphaMaskBlob: payload.alphaMaskBlob,
-                rotationDeg: payload.rotationDeg,
-                cropBox: payload.cropBox,
-                bgRemoved: true,
-                aspectRatio: payload.aspectRatio,
-                primaryColor: payload.dominantColor.colorKey,
-                primaryColorHex: payload.dominantColor.hex,
-                suggestedColor: payload.dominantColor.colorKey,
-              };
-            }),
-          );
-        }}
-      />
+      {studioTarget && (
+        <Suspense fallback={null}>
+          <CutoutStudioDialog
+            open={Boolean(studioTarget)}
+            title={studioTarget.name}
+            garmentCategory={studioTarget.category}
+            originalBlob={studioTarget.originalBlob}
+            initialMaskBlob={studioTarget.alphaMaskBlob ?? null}
+            initialRotationDeg={studioTarget.rotationDeg}
+            initialCropBox={studioTarget.cropBox}
+            onClose={() => setStudioTargetId(null)}
+            onSave={async (payload) => {
+              const nextUrl = URL.createObjectURL(payload.processedBlob);
+              setItems((prev) =>
+                prev.map((it) => {
+                  if (it.tempId !== studioTarget.tempId) return it;
+                  URL.revokeObjectURL(it.previewUrl);
+                  return {
+                    ...it,
+                    previewUrl: nextUrl,
+                    processedBlob: payload.processedBlob,
+                    alphaMaskBlob: payload.alphaMaskBlob,
+                    rotationDeg: payload.rotationDeg,
+                    cropBox: payload.cropBox,
+                    bgRemoved: true,
+                    aspectRatio: payload.aspectRatio,
+                    primaryColor: payload.dominantColor.colorKey,
+                    primaryColorHex: payload.dominantColor.hex,
+                    suggestedColor: payload.dominantColor.colorKey,
+                  };
+                }),
+              );
+            }}
+          />
+        </Suspense>
+      )}
     </EditorialDialog>
   );
 };

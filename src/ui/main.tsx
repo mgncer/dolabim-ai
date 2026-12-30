@@ -16,7 +16,8 @@ createRoot(rootEl).render(
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js').catch(() => {
+    const swUrl = `${import.meta.env.BASE_URL}sw.js`;
+    void navigator.serviceWorker.register(swUrl).catch(() => {
       // Service worker registration is progressive; ignore if restricted by environment
     });
   });

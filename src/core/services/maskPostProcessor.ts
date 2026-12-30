@@ -370,3 +370,94 @@ export function normalizeCropBox(crop: CropBox, width: number, height: number): 
     height: Math.max(1, Math.min(maxH, Math.round(crop.height))),
   };
 }
+
+export interface MaskAlignmentEstimate {
+  /** En yakın dikey/yatay eksene hizalamak için önerilen saat yönü döndürme açısı (-45..45°) */
+  correctionDeg: number;
+  /** Hesaplamada kullanılan opak piksel oranı (0..1) */
+  foregroundRatio: number;
+  /** Yeterli yönelim (anizotropi) bulunup bulunmadığı */
+  reliable: boolean;
+}
+
+/**
+ * Alfa maskesindeki kıyafetin 2. merkezi momentlerini (PCA ana eksenini) kullanarak
+ * fotoğraf eğimini tahmin eder ve en yakın dikey/yatay eksene hizalama açısını döndürür.
+ * Tamamen opak (arka planı silinmemiş) veya dairesel/simetrik şekillerde 0° döner.
+ */
+export function estimateMaskAlignmentAngle(
+  alphaMask: Uint8ClampedArray,
+  width: number,
+  height: number,
+  alphaThreshold = 40,
+): MaskAlignmentEstimate {
+  const total = width * height;
+  if (width <= 2 || height <= 2 || alphaMask.length !== total) {
+    return { correctionDeg: 0, foregroundRatio: 0, reliable: false };
+  }
+
+  let count = 0;
+  let sumX = 0;
+  let sumY = 0;
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (alphaMask[row + x] >= alphaThreshold) {
+        count += 1;
+        sumX += x;
+        sumY += y;
+      }
+    }
+  }
+
+  const foregroundRatio = count / total;
+  // Require meaningful cutout (not empty and not an unsegmented full-frame opaque rectangle)
+  if (count < 24 || foregroundRatio > 0.96) {
+    return { correctionDeg: 0, foregroundRatio, reliable: false };
+  }
+
+  const cx = sumX / count;
+  const cy = sumY / count;
+
+  let mu20 = 0;
+  let mu02 = 0;
+  let mu11 = 0;
+
+  for (let y = 0; y < height; y += 1) {
+    const dy = y - cy;
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (alphaMask[row + x] >= alphaThreshold) {
+        const dx = x - cx;
+        mu20 += dx * dx;
+        mu02 += dy * dy;
+        mu11 += dx * dy;
+      }
+    }
+  }
+
+  const trace = mu20 + mu02;
+  if (trace <= 0) {
+    return { correctionDeg: 0, foregroundRatio, reliable: false };
+  }
+
+  const diff = mu20 - mu02;
+  const spread = Math.hypot(diff, 2 * mu11);
+  const anisotropy = spread / trace;
+  if (anisotropy < 0.08) {
+    // Near-circular or square silhouette has no reliable principal tilt axis
+    return { correctionDeg: 0, foregroundRatio, reliable: false };
+  }
+
+  const thetaDeg = (0.5 * Math.atan2(2 * mu11, diff) * 180) / Math.PI;
+  const nearestAxis = Math.round(thetaDeg / 90) * 90;
+  const rawCorrection = nearestAxis - thetaDeg;
+  const clamped = Math.max(-45, Math.min(45, Math.round(rawCorrection)));
+
+  return {
+    correctionDeg: clamped,
+    foregroundRatio,
+    reliable: true,
+  };
+}

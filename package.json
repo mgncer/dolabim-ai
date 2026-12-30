@@ -1,7 +1,7 @@
 {
   "name": "dolabim-ai",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "copy:ort": "node scripts/copy-ort-assets.mjs",
@@ -10,6 +10,8 @@
     "prebuild": "node scripts/copy-ort-assets.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:gh-pages": "VITE_BASE_PATH=${VITE_BASE_PATH:-/dolabim-ai/} pnpm build",
+    "deploy:firebase": "pnpm build && npx -y firebase-tools@latest deploy --only hosting,firestore:rules --non-interactive",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

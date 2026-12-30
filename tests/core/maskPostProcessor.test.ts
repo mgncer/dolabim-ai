@@ -3,6 +3,7 @@ import {
   applyMaskToRgba,
   computeAlphaBoundingBox,
   computeRotatedDimensions,
+  estimateMaskAlignmentAngle,
   normalizeCropBox,
   paintBrushStrokeOnMask,
   preserveInteriorDetailsWithStats,
@@ -114,6 +115,54 @@ describe('maskPostProcessor', () => {
       y: 5,
       width: 100,
       height: 50,
+    });
+  });
+
+  it('estimates tilt correction angle for a tilted garment mask and rejects unsegmented or symmetric masks', () => {
+    const w = 120;
+    const h = 120;
+    const tiltedMask = new Uint8ClampedArray(w * h);
+    const tiltRad = (12 * Math.PI) / 180; // tilted +12 deg clockwise
+    const cos = Math.cos(tiltRad);
+    const sin = Math.sin(tiltRad);
+    const cx = w / 2;
+    const cy = h / 2;
+
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const dx = x - cx;
+        const dy = y - cy;
+        // Inverse-rotate into garment local frame
+        const lx = dx * cos + dy * sin;
+        const ly = -dx * sin + dy * cos;
+        if (Math.abs(lx) <= 12 && Math.abs(ly) <= 42) {
+          tiltedMask[y * w + x] = 255;
+        }
+      }
+    }
+
+    const aligned = estimateMaskAlignmentAngle(tiltedMask, w, h);
+    expect(aligned.reliable).toBe(true);
+    expect(aligned.correctionDeg).toBeLessThanOrEqual(-10);
+    expect(aligned.correctionDeg).toBeGreaterThanOrEqual(-14);
+
+    // Unsegmented fully opaque image must not report a tilt
+    const fullOpaque = new Uint8ClampedArray(w * h).fill(255);
+    expect(estimateMaskAlignmentAngle(fullOpaque, w, h)).toMatchObject({
+      reliable: false,
+      correctionDeg: 0,
+    });
+
+    // Centered symmetric square has no reliable principal axis
+    const squareMask = new Uint8ClampedArray(w * h);
+    for (let y = 40; y < 80; y += 1) {
+      for (let x = 40; x < 80; x += 1) {
+        squareMask[y * w + x] = 255;
+      }
+    }
+    expect(estimateMaskAlignmentAngle(squareMask, w, h)).toMatchObject({
+      reliable: false,
+      correctionDeg: 0,
     });
   });
 });

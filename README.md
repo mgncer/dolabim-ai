@@ -1,4 +1,4 @@
-# Dolabım AI (v1.0)
+# Dolabım AI (v1.1)
 
 Mevcut erkek gardırobunuzu en verimli biçimde değerlendirmeniz için tasarlanmış, **tamamen cihaz içi, ücretsiz, gizlilik odaklı ve çevrimdışı kurulabilir (PWA)** dijital gardırop, kombin stüdyosu ve açıklanabilir stil asistanı.
 
@@ -11,7 +11,7 @@ Mevcut erkek gardırobunuzu en verimli biçimde değerlendirmeniz için tasarlan
   - Tekli veya toplu fotoğraf yükleme (mobilde kamera + galeri), CIE LAB baskın renk önerisi, kategori/renk/mevsim/kalıp/durum filtreleri.
 - **Tarayıcı İçi Ücretsiz Yerel Arka Plan Silme:**
   - Adanmış Web Worker içinde `onnxruntime-web` (WebGPU → WASM SIMD otomatik geçişli) + Cache API önbellekli `BritishWerewolf/U-2-Netp` / `BritishWerewolf/IS-Net` segmentasyonu.
-  - Beyaz kumaş & iç detay koruma, otomatik hizalama/kırpma, manuel döndürme, tahribatsız **Sil / Geri Getir** maske fırçası (Undo/Redo), **Perde / Yan Yana** karşılaştırma ve Beyaz / Koyu Antrasit / Dama zemin kontrolü.
+  - Beyaz kumaş & açık erişimli **İç Detay Koruma** anahtarı (kemer/çanta sapı gibi kapalı iç boşluklar için hızlı kapatma ipucuyla), tek tık **Otomatik Hizala (Eğim Düzelt)**, otomatik kırpma, manuel döndürme, tahribatsız **Sil / Geri Getir** maske fırçası (Undo/Redo), **Perde / Yan Yana** karşılaştırma ve Beyaz / Koyu Antrasit / Dama zemin kontrolü.
 - **Kombin Stüdyosu (`Stüdyo`):**
   - Ayrı kutular olmadan tek bir saf beyaz (`#FFFFFF`, `1200×1600`) tuvalde gerçekçi göreli boyutlandırma (`kaban > ceket > üst/pantolon > ayakkabı/aksesuar`).
   - 3 tek tık dizilim şablonu (*Editoryal Dikey*, *Flat-Lay Dergi*, *5+ Katman Kış*), dokunmatik/fare sürükle-bırak, ölçek, döndürme, katman sırası, 20 adımlı Geri Al/İleri Al, isteğe bağlı *"Temsili Oran Rehberi — Sanal Giydirme Değildir"* silüeti ve doğrudan yüksek çözünürlüklü PNG dışa aktarma.
@@ -27,8 +27,9 @@ Mevcut erkek gardırobunuzu en verimli biçimde değerlendirmeniz için tasarlan
 - **Kişisel Stil & Vücut Profili + Tam Yedek (`Profil`):**
   - İsteğe bağlı yaş aralığı, boy, kilo, bedenler, stil arketipleri, tercih/kaçınılan kalıp ve renkler, haftalık yaşam dağılımı.
   - Fotoğraflar dahil tek dosya `.dolabim.zip` dışa aktarma, bütünlük doğrulama ve atomik `Temiz Geri Yükle` / `Birleştir` içe aktarma.
-- **Kurulabilir Çevrimdışı PWA:**
-  - `manifest.webmanifest`, PNG/maskable ikonlar ve uygulama kabuğu + başlangıç kataloğunu önbelleğe alan Service Worker (`public/sw.js`).
+- **Kurulabilir Çevrimdışı PWA & Sıfır-Kurulum Yayınlama:**
+  - `manifest.webmanifest`, PNG/maskable ikonlar ve hem kök (`/`) hem alt-dizin (`/<repo>/`) uyumlu Service Worker (`public/sw.js`).
+  - GitHub Pages (`.github/workflows/deploy-pages.yml`), Firebase Hosting (`firebase.json`, `pnpm deploy:firebase`), opsiyonel local-first Firebase adaptör iskeleti (`src/adapters/firebase/`, `firebase/firestore.rules`) ve Capacitor Android/iOS geçiş taslağı (`capacitor.config.ts`).
 
 ## Mimari Yapı
 
@@ -42,8 +43,9 @@ src/
 │                          # styleEngine, promptExporter, gapAnalyzer
 ├── adapters/
 │   ├── storage/           # Dexie v2 (IndexedDB), BlobUrlCache, fflate ZIP backup, catalogSeeder
-│   └── vision/            # ONNX Web Worker, Cache API model loader, cutoutComposer, outfitCanvasExporter
-└── ui/                    # React 19 + Tailwind CSS v4 + Zustand (mobil öncelikli editoryal arayüz)
+│   ├── vision/            # ONNX Web Worker, Cache API model loader, cutoutComposer, outfitCanvasExporter
+│   └── firebase/          # Opsiyonel local-first Firebase/Firestore adaptör iskeleti (SDK bağımlılıksız)
+└── ui/                    # React 19 + Tailwind CSS v4 + Zustand (React.lazy code-splitting, mobil öncelikli)
 ```
 
 ## Kurulum ve Çalıştırma
@@ -57,7 +59,7 @@ pnpm install
 # 2. Geliştirme sunucusunu başlat
 pnpm dev
 
-# 3. Tip kontrolü ve tüm otomatik testleri çalıştır (12 test dosyası, 30 test)
+# 3. Tip kontrolü ve tüm otomatik testleri çalıştır (13 test dosyası, 33 test)
 pnpm typecheck
 pnpm test
 
@@ -65,6 +67,10 @@ pnpm test
 pnpm build
 pnpm preview
 ```
+
+## Sıfır-Kurulum Yayınlama & Mobil Geçiş
+
+Node.js kurulu olmayan iş bilgisayarından veya telefondan PWA olarak kullanmak, GitHub Pages / Firebase Hosting yayınlamak ya da Capacitor ile Android/iOS paketlemek için [docs/deploy-and-mobile.md](docs/deploy-and-mobile.md) rehberine bakın.
 
 ## Lisans Özeti
 

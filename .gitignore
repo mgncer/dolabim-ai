@@ -1,6 +1,9 @@
 # Home directory dotfiles & system folders
 .*
 !.gitignore
+!.github/
+!.github/**
+!.firebaserc.example
 upload/
 
 # Build & dependencies

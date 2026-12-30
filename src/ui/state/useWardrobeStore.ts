@@ -43,12 +43,21 @@ import {
 } from '../../adapters/storage/catalogSeeder.ts';
 import { createDolabimDb } from '../../adapters/storage/db.ts';
 import { createIndexedDbRepositories } from '../../adapters/storage/indexedDbRepos.ts';
-import { createZipBackupAdapter } from '../../adapters/storage/zipBackupAdapter.ts';
+import type { BackupPort } from '../../core/ports/backupPort.ts';
 
 const db = createDolabimDb();
 export const uow = createIndexedDbRepositories(db);
-export const backupAdapter = createZipBackupAdapter(uow);
 export const blobUrlCache = new BlobUrlCache(uow.blobs);
+
+let backupAdapterPromise: Promise<BackupPort> | null = null;
+async function getBackupAdapter(): Promise<BackupPort> {
+  if (!backupAdapterPromise) {
+    backupAdapterPromise = import('../../adapters/storage/zipBackupAdapter.ts').then((m) =>
+      m.createZipBackupAdapter(uow),
+    );
+  }
+  return backupAdapterPromise;
+}
 
 export interface AddGarmentBundle {
   input: Omit<CreateGarmentInput, 'originalImageBlobId' | 'processedImageBlobId'>;
@@ -705,17 +714,20 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
   },
 
   async exportBackup() {
-    const result = await backupAdapter.exportBackup();
+    const adapter = await getBackupAdapter();
+    const result = await adapter.exportBackup();
     set({ notice: `Tam yedek hazırlandı: ${result.filename}` });
     return result;
   },
 
   async inspectBackup(file) {
-    return backupAdapter.inspectBackup(file);
+    const adapter = await getBackupAdapter();
+    return adapter.inspectBackup(file);
   },
 
   async importBackup(file, mode) {
-    const summary = await backupAdapter.importBackup(file, mode);
+    const adapter = await getBackupAdapter();
+    const summary = await adapter.importBackup(file, mode);
     blobUrlCache.clear();
     await get().refresh();
     set({

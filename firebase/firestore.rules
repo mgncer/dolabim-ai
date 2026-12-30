@@ -1,0 +1,787 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Dolabım AI (Personal Digital Wardrobe)
+// ===============================================================
+//
+// All user data is strictly isolated per authenticated Firebase Auth UID
+// under `/users/{uid}/...`. No cross-user reads or writes are permitted,
+// and all unmapped paths (including `/users/{uid}` itself) are denied by
+// default. Subcollections do not require a parent `/users/{uid}` document
+// to exist; repositories write directly to each subcollection.
+//
+// Timestamp / Date Convention:
+//   Domain models store `createdAt`, `updatedAt`, and `cullTrialStartedAt`
+//   as ISO 8601 strings (and support ZIP backup restore & seed catalog
+//   import with historical timestamps). Rules enforce strict ISO 8601
+//   format + length bounds and enforce `createdAt` immutability on update.
+//
+// 1. Collection: users/{uid}/garments/{garmentId}
+//    Document ID: garmentId (must equal data.id, immutable on update)
+//    Required Fields:
+//      - id: string (1..128, == garmentId, immutable)
+//      - name: string (1..120)
+//      - category: enum ('outerwear_coat', 'outerwear_jacket', 'top_shirt',
+//        'top_knit', 'top_tshirt', 'bottom_trousers', 'bottom_denim',
+//        'footwear', 'accessory')
+//      - primaryColor: enum (15 GarmentColorKey values)
+//      - primaryColorHex: string (4..9, hex color ^#[0-9a-fA-F]{3,8}$)
+//      - pattern: enum ('solid', 'striped', 'checked', 'jacquard_knit',
+//        'textured', 'graphic')
+//      - seasons: list<SeasonTag> (size 0..4, values in spring/summer/autumn/winter)
+//      - fabricWeight: enum ('light', 'medium', 'heavy')
+//      - fit: enum ('slim', 'regular', 'relaxed')
+//      - formality: int (1..5)
+//      - scenarios: list<string> (size 0..10, each string 1..60)
+//      - isFavorite: bool
+//      - lifecycleStatus: enum ('active', 'cull_candidate', 'try_30_days', 'archived')
+//      - condition: enum ('good', 'worn', 'doesnt_fit', 'laundry')
+//      - originalImageBlobId: string (1..256)
+//      - processedImageBlobId: string (1..256)
+//      - rotationDeg: number (-360..360)
+//      - aspectRatio: number (> 0 && <= 100)
+//      - createdAt: string (ISO 8601, immutable on update)
+//      - updatedAt: string (ISO 8601)
+//    Optional Fields:
+//      - secondaryColor: enum (15 GarmentColorKey values) | null
+//      - archiveReason: enum ('donate', 'sell', 'seasonal_store', 'worn_out') | null
+//      - cullTrialStartedAt: string (ISO 8601) | null
+//      - brand: string (0..80) | null
+//      - sizeLabel: string (0..30) | null
+//      - purchasePrice: number (0..100000000) | null
+//      - notes: string (0..1000) | null
+//      - alphaMaskBlobId: string (1..256) | null
+//      - cropBox: map { x: number(0..50000), y: number(0..50000),
+//        width: number(>0..50000), height: number(>0..50000) } | null
+//      - isSeedCatalog: bool | null
+//
+// 2. Collection: users/{uid}/outfits/{outfitId}
+//    Document ID: outfitId (must equal data.id, immutable on update)
+//    Required Fields:
+//      - id: string (1..128, == outfitId, immutable)
+//      - name: string (1..120)
+//      - layers: list<OutfitLayer> (size 1..20; each map has exact keys
+//        layerId, garmentId, x, y, scale, rotationDeg, zIndex)
+//      - scenarios: list<string> (size 1..10, each string 1..60)
+//      - seasons: list<SeasonTag> (size 1..4)
+//      - isFavorite: bool
+//      - showSilhouetteGuide: bool
+//      - createdAt: string (ISO 8601, immutable on update)
+//      - updatedAt: string (ISO 8601)
+//    Optional Fields:
+//      - previewBlobId: string (1..256) | null
+//      - sourceAdvisorExplanation: string (0..600) | null
+//
+// 3. Collection: users/{uid}/wearLogs/{logId}
+//    Document ID: logId (must equal data.id, immutable on update)
+//    Required Fields:
+//      - id: string (1..128, == logId, immutable)
+//      - date: string (YYYY-MM-DD)
+//      - scenario: string (1..60)
+//      - garmentIds: list<string> (size 1..20, each string 1..128)
+//      - signatureKey: string (1..300)
+//      - createdAt: string (ISO 8601, immutable on update)
+//    Optional Fields:
+//      - outfitId: string (1..128) | null
+//      - notes: string (0..500) | null
+//
+// 4. Collection: users/{uid}/profile/{profileId}
+//    Document ID: MUST be 'default' (must equal data.id, immutable)
+//    Required Fields:
+//      - id: string (== 'default', immutable)
+//      - preferredFits: list<FitType> (size 0..3)
+//      - styleArchetypes: list<StyleArchetype> (size 0..5)
+//      - likedColors: list<GarmentColorKey> (size 0..15)
+//      - avoidedColors: list<GarmentColorKey> (size 0..15)
+//      - avoidedFits: list<FitType> (size 0..3)
+//      - weeklyLifeMix: map { workDressCode, workDaysPerWeek(int 0..7),
+//        weekendStyle, specialOccasionFrequency }
+//      - cullingThresholds: map { minWeeksInSeason(int 0..104),
+//        maxWearsToFlag(int 0..100) }
+//      - updatedAt: string (ISO 8601)
+//    Optional Fields:
+//      - ageRange: enum ('18-24', '25-34', '35-44', '45-54', '55+') | null
+//      - heightCm: number (100..250) | null
+//      - weightKg: number (30..250) | null
+//      - usualTopSize: string (0..30) | null
+//      - usualBottomSize: string (0..30) | null
+//      - usualShoeSize: string (0..30) | null
+//
+// 5. Collection: users/{uid}/feedback/{feedbackId}
+//    Document ID: feedbackId (must equal data.id, immutable on update)
+//    Required Fields:
+//      - id: string (1..128, == feedbackId, immutable)
+//      - garmentIdsSignature: string (1..500)
+//      - scenario: string (1..60)
+//      - vote: enum ('like', 'dislike')
+//      - createdAt: string (ISO 8601, immutable on update)
+//    Optional Fields:
+//      - reasonTag: enum ('color', 'fit', 'formality', 'season') | null
+//
+// 6. Collection: users/{uid}/needs/{needId}
+//    Document ID: needId (must equal data.id, immutable on update)
+//    Required Fields:
+//      - id: string (1..128, == needId, immutable)
+//      - title: string (1..120)
+//      - category: enum (GarmentCategory)
+//      - suggestedColor: enum (GarmentColorKey)
+//      - reason: string (0..500)
+//      - unlockedOutfitsEstimate: int (0..10000)
+//      - targetScenarios: list<string> (size 1..10, each string 1..60)
+//      - createdAt: string (ISO 8601, immutable on update)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Auth & Structural Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Primitive & Format Validation Helpers
+    // ===============================================================
+
+    function isStringBetween(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalStringBetween(data, field, minLen, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || isStringBetween(data[field], minLen, maxLen);
+    }
+
+    function isNumberInRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isOptionalNumberInRange(data, field, minVal, maxVal) {
+      return !(field in data)
+        || data[field] == null
+        || isNumberInRange(data[field], minVal, maxVal);
+    }
+
+    function isIntInRange(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    // ISO 8601 datetime string (format validation only; bounded length prevents DoS)
+    function isValidIsoDateString(val) {
+      return isStringBetween(val, 19, 40)
+        && val.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$");
+    }
+
+    function isOptionalIsoDateString(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || isValidIsoDateString(data[field]);
+    }
+
+    // Local calendar date string YYYY-MM-DD
+    function isValidCalendarDate(val) {
+      return val is string
+        && val.size() == 10
+        && val.matches("^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$");
+    }
+
+    function isValidHexColor(val) {
+      return isStringBetween(val, 4, 9)
+        && val.matches("^#[0-9a-fA-F]{3,8}$");
+    }
+
+    // ===============================================================
+    // Domain Enum & Collection Element Validators
+    // ===============================================================
+
+    function validCategories() {
+      return [
+        'outerwear_coat',
+        'outerwear_jacket',
+        'top_shirt',
+        'top_knit',
+        'top_tshirt',
+        'bottom_trousers',
+        'bottom_denim',
+        'footwear',
+        'accessory'
+      ];
+    }
+
+    function validColors() {
+      return [
+        'white',
+        'cream',
+        'beige',
+        'camel',
+        'brown',
+        'navy',
+        'light_blue',
+        'indigo',
+        'charcoal',
+        'grey',
+        'black',
+        'olive',
+        'burgundy',
+        'terracotta',
+        'multi'
+      ];
+    }
+
+    function validPatterns() {
+      return ['solid', 'striped', 'checked', 'jacquard_knit', 'textured', 'graphic'];
+    }
+
+    function validSeasons() {
+      return ['spring', 'summer', 'autumn', 'winter'];
+    }
+
+    function validFabricWeights() {
+      return ['light', 'medium', 'heavy'];
+    }
+
+    function validFits() {
+      return ['slim', 'regular', 'relaxed'];
+    }
+
+    function validLifecycleStatuses() {
+      return ['active', 'cull_candidate', 'try_30_days', 'archived'];
+    }
+
+    function validArchiveReasons() {
+      return ['donate', 'sell', 'seasonal_store', 'worn_out'];
+    }
+
+    function validConditions() {
+      return ['good', 'worn', 'doesnt_fit', 'laundry'];
+    }
+
+    function validAgeRanges() {
+      return ['18-24', '25-34', '35-44', '45-54', '55+'];
+    }
+
+    function validStyleArchetypes() {
+      return [
+        'minimalist',
+        'classic_tailored',
+        'smart_casual',
+        'workwear_heritage',
+        'street_casual'
+      ];
+    }
+
+    function isValidStringItem(items, idx, maxLen) {
+      return items.size() <= idx
+        || (items[idx] is string && items[idx].size() >= 1 && items[idx].size() <= maxLen);
+    }
+
+    // Deep inspection for scenario lists (up to 10 non-empty strings <= 60 chars)
+    function isValidScenarioList(items, minSize, maxSize) {
+      return items is list
+        && items.size() >= minSize
+        && items.size() <= maxSize
+        && isValidStringItem(items, 0, 60)
+        && isValidStringItem(items, 1, 60)
+        && isValidStringItem(items, 2, 60)
+        && isValidStringItem(items, 3, 60)
+        && isValidStringItem(items, 4, 60)
+        && isValidStringItem(items, 5, 60)
+        && isValidStringItem(items, 6, 60)
+        && isValidStringItem(items, 7, 60)
+        && isValidStringItem(items, 8, 60)
+        && isValidStringItem(items, 9, 60);
+    }
+
+    // Deep inspection for garment ID lists (1..20 non-empty strings <= 128 chars)
+    function isValidGarmentIdList(items) {
+      return items is list
+        && items.size() >= 1
+        && items.size() <= 20
+        && isValidStringItem(items, 0, 128)
+        && isValidStringItem(items, 1, 128)
+        && isValidStringItem(items, 2, 128)
+        && isValidStringItem(items, 3, 128)
+        && isValidStringItem(items, 4, 128)
+        && isValidStringItem(items, 5, 128)
+        && isValidStringItem(items, 6, 128)
+        && isValidStringItem(items, 7, 128)
+        && isValidStringItem(items, 8, 128)
+        && isValidStringItem(items, 9, 128)
+        && isValidStringItem(items, 10, 128)
+        && isValidStringItem(items, 11, 128)
+        && isValidStringItem(items, 12, 128)
+        && isValidStringItem(items, 13, 128)
+        && isValidStringItem(items, 14, 128)
+        && isValidStringItem(items, 15, 128)
+        && isValidStringItem(items, 16, 128)
+        && isValidStringItem(items, 17, 128)
+        && isValidStringItem(items, 18, 128)
+        && isValidStringItem(items, 19, 128);
+    }
+
+    function isValidCropBox(box) {
+      return box is map
+        && box.size() == 4
+        && box.keys().hasOnly(['x', 'y', 'width', 'height'])
+        && isNumberInRange(box.x, 0, 50000)
+        && isNumberInRange(box.y, 0, 50000)
+        && box.width is number && box.width > 0 && box.width <= 50000
+        && box.height is number && box.height > 0 && box.height <= 50000;
+    }
+
+    function isValidOutfitLayerAt(layers, idx) {
+      return layers.size() <= idx
+        || (
+          layers[idx] is map
+          && layers[idx].size() == 7
+          && layers[idx].keys().hasOnly([
+            'layerId', 'garmentId', 'x', 'y', 'scale', 'rotationDeg', 'zIndex'
+          ])
+          && layers[idx].layerId is string
+          && layers[idx].layerId.size() >= 1
+          && layers[idx].layerId.size() <= 128
+          && layers[idx].garmentId is string
+          && layers[idx].garmentId.size() >= 1
+          && layers[idx].garmentId.size() <= 128
+          && layers[idx].x is number
+          && layers[idx].y is number
+          && layers[idx].scale is number && layers[idx].scale > 0
+          && layers[idx].rotationDeg is number
+          && layers[idx].zIndex is number
+        );
+    }
+
+    function isValidOutfitLayers(layers) {
+      return layers is list
+        && layers.size() >= 1
+        && layers.size() <= 20
+        && isValidOutfitLayerAt(layers, 0)
+        && isValidOutfitLayerAt(layers, 1)
+        && isValidOutfitLayerAt(layers, 2)
+        && isValidOutfitLayerAt(layers, 3)
+        && isValidOutfitLayerAt(layers, 4)
+        && isValidOutfitLayerAt(layers, 5)
+        && isValidOutfitLayerAt(layers, 6)
+        && isValidOutfitLayerAt(layers, 7)
+        && isValidOutfitLayerAt(layers, 8)
+        && isValidOutfitLayerAt(layers, 9)
+        && isValidOutfitLayerAt(layers, 10)
+        && isValidOutfitLayerAt(layers, 11)
+        && isValidOutfitLayerAt(layers, 12)
+        && isValidOutfitLayerAt(layers, 13)
+        && isValidOutfitLayerAt(layers, 14)
+        && isValidOutfitLayerAt(layers, 15)
+        && isValidOutfitLayerAt(layers, 16)
+        && isValidOutfitLayerAt(layers, 17)
+        && isValidOutfitLayerAt(layers, 18)
+        && isValidOutfitLayerAt(layers, 19);
+    }
+
+    function isValidWeeklyLifeMix(mix) {
+      return mix is map
+        && mix.size() == 4
+        && mix.keys().hasOnly([
+          'workDressCode',
+          'workDaysPerWeek',
+          'weekendStyle',
+          'specialOccasionFrequency'
+        ])
+        && mix.workDressCode in ['casual', 'smart_casual', 'business_casual', 'formal']
+        && isIntInRange(mix.workDaysPerWeek, 0, 7)
+        && mix.weekendStyle in ['relaxed', 'smart_casual', 'sporty']
+        && mix.specialOccasionFrequency in ['rare', 'monthly', 'weekly'];
+    }
+
+    function isValidCullingThresholds(thresholds) {
+      return thresholds is map
+        && thresholds.size() == 2
+        && thresholds.keys().hasOnly(['minWeeksInSeason', 'maxWearsToFlag'])
+        && isIntInRange(thresholds.minWeeksInSeason, 0, 104)
+        && isIntInRange(thresholds.maxWearsToFlag, 0, 100);
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidGarment(data, garmentId) {
+      return hasOnlyAllowedFields(data, [
+          'id',
+          'name',
+          'category',
+          'primaryColor',
+          'primaryColorHex',
+          'secondaryColor',
+          'pattern',
+          'seasons',
+          'fabricWeight',
+          'fit',
+          'formality',
+          'scenarios',
+          'isFavorite',
+          'lifecycleStatus',
+          'archiveReason',
+          'cullTrialStartedAt',
+          'condition',
+          'brand',
+          'sizeLabel',
+          'purchasePrice',
+          'notes',
+          'originalImageBlobId',
+          'processedImageBlobId',
+          'alphaMaskBlobId',
+          'rotationDeg',
+          'cropBox',
+          'aspectRatio',
+          'isSeedCatalog',
+          'createdAt',
+          'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'id',
+          'name',
+          'category',
+          'primaryColor',
+          'primaryColorHex',
+          'pattern',
+          'seasons',
+          'fabricWeight',
+          'fit',
+          'formality',
+          'scenarios',
+          'isFavorite',
+          'lifecycleStatus',
+          'condition',
+          'originalImageBlobId',
+          'processedImageBlobId',
+          'rotationDeg',
+          'aspectRatio',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isStringBetween(data.id, 1, 128) && data.id == garmentId
+        && isStringBetween(data.name, 1, 120)
+        && data.category in validCategories()
+        && data.primaryColor in validColors()
+        && isValidHexColor(data.primaryColorHex)
+        && (!('secondaryColor' in data) || data.secondaryColor == null || data.secondaryColor in validColors())
+        && data.pattern in validPatterns()
+        && data.seasons is list && data.seasons.size() <= 4 && data.seasons.hasOnly(validSeasons())
+        && data.fabricWeight in validFabricWeights()
+        && data.fit in validFits()
+        && isIntInRange(data.formality, 1, 5)
+        && isValidScenarioList(data.scenarios, 0, 10)
+        && data.isFavorite is bool
+        && data.lifecycleStatus in validLifecycleStatuses()
+        && (!('archiveReason' in data) || data.archiveReason == null || data.archiveReason in validArchiveReasons())
+        && isOptionalIsoDateString(data, 'cullTrialStartedAt')
+        && data.condition in validConditions()
+        && isOptionalStringBetween(data, 'brand', 0, 80)
+        && isOptionalStringBetween(data, 'sizeLabel', 0, 30)
+        && isOptionalNumberInRange(data, 'purchasePrice', 0, 100000000)
+        && isOptionalStringBetween(data, 'notes', 0, 1000)
+        && isStringBetween(data.originalImageBlobId, 1, 256)
+        && isStringBetween(data.processedImageBlobId, 1, 256)
+        && isOptionalStringBetween(data, 'alphaMaskBlobId', 1, 256)
+        && isNumberInRange(data.rotationDeg, -360, 360)
+        && (!('cropBox' in data) || data.cropBox == null || isValidCropBox(data.cropBox))
+        && data.aspectRatio is number && data.aspectRatio > 0 && data.aspectRatio <= 100
+        && isOptionalBool(data, 'isSeedCatalog')
+        && isValidIsoDateString(data.createdAt)
+        && isValidIsoDateString(data.updatedAt);
+    }
+
+    function isValidOutfit(data, outfitId) {
+      return hasOnlyAllowedFields(data, [
+          'id',
+          'name',
+          'layers',
+          'scenarios',
+          'seasons',
+          'isFavorite',
+          'showSilhouetteGuide',
+          'previewBlobId',
+          'sourceAdvisorExplanation',
+          'createdAt',
+          'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'id',
+          'name',
+          'layers',
+          'scenarios',
+          'seasons',
+          'isFavorite',
+          'showSilhouetteGuide',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isStringBetween(data.id, 1, 128) && data.id == outfitId
+        && isStringBetween(data.name, 1, 120)
+        && isValidOutfitLayers(data.layers)
+        && isValidScenarioList(data.scenarios, 1, 10)
+        && data.seasons is list && data.seasons.size() >= 1 && data.seasons.size() <= 4 && data.seasons.hasOnly(validSeasons())
+        && data.isFavorite is bool
+        && data.showSilhouetteGuide is bool
+        && isOptionalStringBetween(data, 'previewBlobId', 1, 256)
+        && isOptionalStringBetween(data, 'sourceAdvisorExplanation', 0, 600)
+        && isValidIsoDateString(data.createdAt)
+        && isValidIsoDateString(data.updatedAt);
+    }
+
+    function isValidWearLog(data, logId) {
+      return hasOnlyAllowedFields(data, [
+          'id',
+          'date',
+          'scenario',
+          'outfitId',
+          'garmentIds',
+          'signatureKey',
+          'notes',
+          'createdAt'
+        ])
+        && hasRequiredFields(data, [
+          'id',
+          'date',
+          'scenario',
+          'garmentIds',
+          'signatureKey',
+          'createdAt'
+        ])
+        && isStringBetween(data.id, 1, 128) && data.id == logId
+        && isValidCalendarDate(data.date)
+        && isStringBetween(data.scenario, 1, 60)
+        && isOptionalStringBetween(data, 'outfitId', 1, 128)
+        && isValidGarmentIdList(data.garmentIds)
+        && isStringBetween(data.signatureKey, 1, 300)
+        && isOptionalStringBetween(data, 'notes', 0, 500)
+        && isValidIsoDateString(data.createdAt);
+    }
+
+    function isValidProfile(data, profileId) {
+      return profileId == 'default'
+        && hasOnlyAllowedFields(data, [
+          'id',
+          'ageRange',
+          'heightCm',
+          'weightKg',
+          'usualTopSize',
+          'usualBottomSize',
+          'usualShoeSize',
+          'preferredFits',
+          'styleArchetypes',
+          'likedColors',
+          'avoidedColors',
+          'avoidedFits',
+          'weeklyLifeMix',
+          'cullingThresholds',
+          'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'id',
+          'preferredFits',
+          'styleArchetypes',
+          'likedColors',
+          'avoidedColors',
+          'avoidedFits',
+          'weeklyLifeMix',
+          'cullingThresholds',
+          'updatedAt'
+        ])
+        && data.id == 'default'
+        && (!('ageRange' in data) || data.ageRange == null || data.ageRange in validAgeRanges())
+        && isOptionalNumberInRange(data, 'heightCm', 100, 250)
+        && isOptionalNumberInRange(data, 'weightKg', 30, 250)
+        && isOptionalStringBetween(data, 'usualTopSize', 0, 30)
+        && isOptionalStringBetween(data, 'usualBottomSize', 0, 30)
+        && isOptionalStringBetween(data, 'usualShoeSize', 0, 30)
+        && data.preferredFits is list && data.preferredFits.size() <= 3 && data.preferredFits.hasOnly(validFits())
+        && data.styleArchetypes is list && data.styleArchetypes.size() <= 5 && data.styleArchetypes.hasOnly(validStyleArchetypes())
+        && data.likedColors is list && data.likedColors.size() <= 15 && data.likedColors.hasOnly(validColors())
+        && data.avoidedColors is list && data.avoidedColors.size() <= 15 && data.avoidedColors.hasOnly(validColors())
+        && data.avoidedFits is list && data.avoidedFits.size() <= 3 && data.avoidedFits.hasOnly(validFits())
+        && isValidWeeklyLifeMix(data.weeklyLifeMix)
+        && isValidCullingThresholds(data.cullingThresholds)
+        && isValidIsoDateString(data.updatedAt);
+    }
+
+    function isValidFeedback(data, feedbackId) {
+      return hasOnlyAllowedFields(data, [
+          'id',
+          'garmentIdsSignature',
+          'scenario',
+          'vote',
+          'reasonTag',
+          'createdAt'
+        ])
+        && hasRequiredFields(data, [
+          'id',
+          'garmentIdsSignature',
+          'scenario',
+          'vote',
+          'createdAt'
+        ])
+        && isStringBetween(data.id, 1, 128) && data.id == feedbackId
+        && isStringBetween(data.garmentIdsSignature, 1, 500)
+        && isStringBetween(data.scenario, 1, 60)
+        && data.vote in ['like', 'dislike']
+        && (!('reasonTag' in data) || data.reasonTag == null || data.reasonTag in ['color', 'fit', 'formality', 'season'])
+        && isValidIsoDateString(data.createdAt);
+    }
+
+    function isValidNeed(data, needId) {
+      return hasOnlyAllowedFields(data, [
+          'id',
+          'title',
+          'category',
+          'suggestedColor',
+          'reason',
+          'unlockedOutfitsEstimate',
+          'targetScenarios',
+          'createdAt'
+        ])
+        && hasRequiredFields(data, [
+          'id',
+          'title',
+          'category',
+          'suggestedColor',
+          'reason',
+          'unlockedOutfitsEstimate',
+          'targetScenarios',
+          'createdAt'
+        ])
+        && isStringBetween(data.id, 1, 128) && data.id == needId
+        && isStringBetween(data.title, 1, 120)
+        && data.category in validCategories()
+        && data.suggestedColor in validColors()
+        && isStringBetween(data.reason, 0, 500)
+        && isIntInRange(data.unlockedOutfitsEstimate, 0, 10000)
+        && isValidScenarioList(data.targetScenarios, 1, 10)
+        && isValidIsoDateString(data.createdAt);
+    }
+
+    // ===============================================================
+    // Default Deny All
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Strictly User-Isolated Wardrobe Collections
+    // ===============================================================
+
+    match /users/{uid} {
+
+      match /garments/{garmentId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && uidUnchanged()
+          && isValidGarment(request.resource.data, garmentId);
+        allow update: if isOwner(uid)
+          && uidNotModified()
+          && areImmutableFieldsUnchanged(['id', 'createdAt'])
+          && isValidGarment(request.resource.data, garmentId);
+        allow delete: if isOwner(uid);
+      }
+
+      match /outfits/{outfitId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && uidUnchanged()
+          && isValidOutfit(request.resource.data, outfitId);
+        allow update: if isOwner(uid)
+          && uidNotModified()
+          && areImmutableFieldsUnchanged(['id', 'createdAt'])
+          && isValidOutfit(request.resource.data, outfitId);
+        allow delete: if isOwner(uid);
+      }
+
+      match /wearLogs/{logId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && uidUnchanged()
+          && isValidWearLog(request.resource.data, logId);
+        allow update: if isOwner(uid)
+          && uidNotModified()
+          && areImmutableFieldsUnchanged(['id', 'createdAt'])
+          && isValidWearLog(request.resource.data, logId);
+        allow delete: if isOwner(uid);
+      }
+
+      match /profile/{profileId} {
+        allow read: if isOwner(uid) && profileId == 'default';
+        allow create: if isOwner(uid)
+          && profileId == 'default'
+          && uidUnchanged()
+          && isValidProfile(request.resource.data, profileId);
+        allow update: if isOwner(uid)
+          && profileId == 'default'
+          && uidNotModified()
+          && areImmutableFieldsUnchanged(['id'])
+          && isValidProfile(request.resource.data, profileId);
+        allow delete: if isOwner(uid) && profileId == 'default';
+      }
+
+      match /feedback/{feedbackId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && uidUnchanged()
+          && isValidFeedback(request.resource.data, feedbackId);
+        allow update: if isOwner(uid)
+          && uidNotModified()
+          && areImmutableFieldsUnchanged(['id', 'createdAt'])
+          && isValidFeedback(request.resource.data, feedbackId);
+        allow delete: if isOwner(uid);
+      }
+
+      match /needs/{needId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && uidUnchanged()
+          && isValidNeed(request.resource.data, needId);
+        allow update: if isOwner(uid)
+          && uidNotModified()
+          && areImmutableFieldsUnchanged(['id', 'createdAt'])
+          && isValidNeed(request.resource.data, needId);
+        allow delete: if isOwner(uid);
+      }
+    }
+  }
+}

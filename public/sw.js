@@ -1,7 +1,12 @@
-const APP_CACHE = 'dolabim-app-shell-v1';
+const APP_CACHE = 'dolabim-app-shell-v1.1';
 const PROTECTED_CACHES = new Set([APP_CACHE, 'dolabim-ai-onnx-models-v1']);
 
-const STATIC_PRECACHE_URLS = [
+const SCOPE_PATH = new URL(self.registration.scope).pathname.replace(/\/$/, '');
+const withScope = (path) => `${SCOPE_PATH}${path.startsWith('/') ? path : `/${path}`}`;
+const ROOT_URL = `${SCOPE_PATH}/`;
+const INDEX_URL = withScope('/index.html');
+
+const STATIC_PRECACHE_PATHS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
@@ -22,12 +27,23 @@ const STATIC_PRECACHE_URLS = [
   '/catalog/cat_12_kahve_kemer.png',
 ];
 
+const STATIC_PRECACHE_URLS = STATIC_PRECACHE_PATHS.map((p) =>
+  p === '/' ? ROOT_URL : withScope(p),
+);
+
 function extractAssetUrlsFromHtml(html) {
   const urls = new Set();
-  const regex = /(?:src|href)=["'](\/assets\/[^"']+)["']/g;
+  const regex = /(?:src|href)=["']([^"']*\/assets\/[^"']+)["']/g;
   let match;
   while ((match = regex.exec(html)) !== null) {
-    urls.add(match[1]);
+    try {
+      const resolved = new URL(match[1], self.registration.scope);
+      if (resolved.origin === self.location.origin) {
+        urls.add(resolved.pathname);
+      }
+    } catch {
+      // Ignore malformed href/src
+    }
   }
   return Array.from(urls);
 }
@@ -44,11 +60,11 @@ self.addEventListener('install', (event) => {
         // Fetch index.html first so we can precache Vite's hashed JS/CSS bundles on first visit
         let discoveredAssets = [];
         try {
-          const indexRes = await fetch(new Request('/index.html', { cache: 'reload' }));
+          const indexRes = await fetch(new Request(INDEX_URL, { cache: 'reload' }));
           if (isCacheableResponse(indexRes)) {
             const htmlText = await indexRes.clone().text();
             discoveredAssets = extractAssetUrlsFromHtml(htmlText);
-            await cache.put('/index.html', indexRes);
+            await cache.put(INDEX_URL, indexRes);
           }
         } catch {
           // Ignore network errors during install
@@ -98,12 +114,12 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (isCacheableResponse(response)) {
             const clone = response.clone();
-            event.waitUntil(caches.open(APP_CACHE).then((cache) => cache.put('/index.html', clone)));
+            event.waitUntil(caches.open(APP_CACHE).then((cache) => cache.put(INDEX_URL, clone)));
           }
           return response;
         })
         .catch(async () => {
-          const cached = await caches.match('/index.html');
+          const cached = await caches.match(INDEX_URL);
           return cached ?? Response.error();
         }),
     );
@@ -112,11 +128,11 @@ self.addEventListener('fetch', (event) => {
 
   // Static app assets, catalog images, icons, and ORT WASM runtime: cache-first + runtime cache
   const isCacheableStatic =
-    url.pathname.startsWith('/assets/') ||
-    url.pathname.startsWith('/catalog/') ||
-    url.pathname.startsWith('/icons/') ||
-    url.pathname.startsWith('/ort/') ||
-    url.pathname === '/manifest.webmanifest';
+    url.pathname.startsWith(withScope('/assets/')) ||
+    url.pathname.startsWith(withScope('/catalog/')) ||
+    url.pathname.startsWith(withScope('/icons/')) ||
+    url.pathname.startsWith(withScope('/ort/')) ||
+    url.pathname === withScope('/manifest.webmanifest');
 
   if (isCacheableStatic) {
     event.respondWith(

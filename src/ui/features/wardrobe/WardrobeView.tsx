@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { Heart, Plus, RotateCcw, Search } from 'lucide-react';
 import {
   CATEGORY_LABELS,
@@ -16,9 +16,14 @@ import {
 } from '../../../core/domain/garment.ts';
 import { countByLifecycle, filterGarments } from '../../../core/services/wardrobeFilter.ts';
 import { useWardrobeStore } from '../../state/useWardrobeStore.ts';
-import { BatchUploadDialog } from './BatchUploadDialog.tsx';
-import { GarmentDetailDialog } from './GarmentDetailDialog.tsx';
 import { GarmentTile } from './GarmentTile.tsx';
+
+const BatchUploadDialog = lazy(() =>
+  import('./BatchUploadDialog.tsx').then((m) => ({ default: m.BatchUploadDialog })),
+);
+const GarmentDetailDialog = lazy(() =>
+  import('./GarmentDetailDialog.tsx').then((m) => ({ default: m.GarmentDetailDialog })),
+);
 
 const LIFECYCLE_TABS: ReadonlyArray<{ key: LifecycleStatus | 'all'; label: string }> = [
   { key: 'active', label: LIFECYCLE_LABELS.active },
@@ -255,20 +260,28 @@ export const WardrobeView: React.FC = () => {
         )}
       </section>
 
-      <BatchUploadDialog
-        open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
-        onCommit={async (bundles) => {
-          await addGarmentBundles(bundles);
-        }}
-      />
+      {uploadOpen && (
+        <Suspense fallback={null}>
+          <BatchUploadDialog
+            open={uploadOpen}
+            onClose={() => setUploadOpen(false)}
+            onCommit={async (bundles) => {
+              await addGarmentBundles(bundles);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <GarmentDetailDialog
-        garment={selectedGarment}
-        onClose={() => setSelectedGarmentId(null)}
-        onSave={updateGarment}
-        onDelete={deleteGarment}
-      />
+      {selectedGarment && (
+        <Suspense fallback={null}>
+          <GarmentDetailDialog
+            garment={selectedGarment}
+            onClose={() => setSelectedGarmentId(null)}
+            onSave={updateGarment}
+            onDelete={deleteGarment}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
