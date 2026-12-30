@@ -1,0 +1,312 @@
+import { create } from 'zustand';
+import type { StorageSummary } from '../../core/domain/analytics.ts';
+import type { BackupImportMode, BackupManifest } from '../../core/domain/backup.ts';
+import {
+  createGarment,
+  type ArchiveReason,
+  type CreateGarmentInput,
+  type Garment,
+  type LifecycleStatus,
+} from '../../core/domain/garment.ts';
+import type { BackupExportResult, BackupImportSummary } from '../../core/ports/backupPort.ts';
+import type { BlobRecord } from '../../core/ports/repositories.ts';
+import {
+  INITIAL_WARDROBE_FILTER,
+  type WardrobeFilterState,
+} from '../../core/services/wardrobeFilter.ts';
+import { BlobUrlCache } from '../../adapters/storage/blobUrlCache.ts';
+import {
+  removeSeedCatalog,
+  reseedCatalog,
+  SEED_CATALOG_DISMISSED_KEY,
+  seedCatalogIfNeeded,
+} from '../../adapters/storage/catalogSeeder.ts';
+import { createDolabimDb } from '../../adapters/storage/db.ts';
+import { createIndexedDbRepositories } from '../../adapters/storage/indexedDbRepos.ts';
+import { createZipBackupAdapter } from '../../adapters/storage/zipBackupAdapter.ts';
+
+const db = createDolabimDb();
+export const uow = createIndexedDbRepositories(db);
+export const backupAdapter = createZipBackupAdapter(uow);
+export const blobUrlCache = new BlobUrlCache(uow.blobs);
+
+export interface AddGarmentBundle {
+  input: Omit<CreateGarmentInput, 'originalImageBlobId' | 'processedImageBlobId'>;
+  originalBlob: Blob;
+  processedBlob: Blob;
+}
+
+const EMPTY_SUMMARY: StorageSummary = {
+  garmentCount: 0,
+  activeCount: 0,
+  archivedCount: 0,
+  outfitCount: 0,
+  wearLogCount: 0,
+  blobCount: 0,
+  totalBlobBytes: 0,
+};
+
+interface WardrobeStoreState {
+  initialized: boolean;
+  loading: boolean;
+  error: string | null;
+  garments: Garment[];
+  storageSummary: StorageSummary;
+  filter: WardrobeFilterState;
+  notice: string | null;
+
+  initialize: () => Promise<void>;
+  refresh: () => Promise<void>;
+  setFilter: (partial: Partial<WardrobeFilterState>) => void;
+  resetFilters: () => void;
+  clearNotice: () => void;
+  clearError: () => void;
+
+  addGarmentBundles: (bundles: AddGarmentBundle[]) => Promise<Garment[]>;
+  updateGarment: (garment: Garment) => Promise<void>;
+  setLifecycleStatus: (id: string, status: LifecycleStatus, archiveReason?: ArchiveReason) => Promise<void>;
+  toggleFavorite: (id: string) => Promise<void>;
+  deleteGarment: (id: string) => Promise<void>;
+
+  exportBackup: () => Promise<BackupExportResult>;
+  inspectBackup: (file: File) => Promise<{ valid: boolean; errors: string[]; manifest?: BackupManifest }>;
+  importBackup: (file: File, mode: BackupImportMode) => Promise<BackupImportSummary>;
+  removeSeedItems: () => Promise<number>;
+  reloadSeedItems: () => Promise<number>;
+  resetAllData: () => Promise<void>;
+}
+
+function makeBlobId(prefix: string): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return `${prefix}_${globalThis.crypto.randomUUID()}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
+  initialized: false,
+  loading: false,
+  error: null,
+  garments: [],
+  storageSummary: EMPTY_SUMMARY,
+  filter: { ...INITIAL_WARDROBE_FILTER },
+  notice: null,
+
+  async initialize() {
+    if (get().initialized || get().loading) return;
+    set({ loading: true, error: null });
+    try {
+      const seeded = await seedCatalogIfNeeded(uow);
+      const [garments, storageSummary] = await Promise.all([
+        uow.garments.getAll(),
+        uow.getStorageSummary(),
+      ]);
+      set({
+        initialized: true,
+        loading: false,
+        garments,
+        storageSummary,
+        notice: seeded ? '12 parçalık başlangıç erkek gardırop kataloğu yüklendi.' : null,
+      });
+    } catch (err) {
+      set({
+        initialized: true,
+        loading: false,
+        error: err instanceof Error ? err.message : 'Gardırop verileri yüklenemedi.',
+      });
+    }
+  },
+
+  async refresh() {
+    const [garments, storageSummary] = await Promise.all([
+      uow.garments.getAll(),
+      uow.getStorageSummary(),
+    ]);
+    set({ garments, storageSummary });
+  },
+
+  setFilter(partial) {
+    set((state) => ({ filter: { ...state.filter, ...partial } }));
+  },
+
+  resetFilters() {
+    set({ filter: { ...INITIAL_WARDROBE_FILTER } });
+  },
+
+  clearNotice() {
+    set({ notice: null });
+  },
+
+  clearError() {
+    set({ error: null });
+  },
+
+  async addGarmentBundles(bundles) {
+    if (bundles.length === 0) return [];
+    const now = new Date();
+    const blobRecords: BlobRecord[] = [];
+    const garmentsToSave: Garment[] = [];
+
+    for (let i = 0; i < bundles.length; i += 1) {
+      const bundle = bundles[i];
+      const createdAt = new Date(now.getTime() + i).toISOString();
+      const origBlobId = makeBlobId('orig');
+      const procBlobId = makeBlobId('proc');
+
+      blobRecords.push({
+        id: origBlobId,
+        mimeType: bundle.originalBlob.type || 'image/jpeg',
+        sizeBytes: bundle.originalBlob.size,
+        data: bundle.originalBlob,
+        createdAt,
+      });
+      blobRecords.push({
+        id: procBlobId,
+        mimeType: bundle.processedBlob.type || 'image/png',
+        sizeBytes: bundle.processedBlob.size,
+        data: bundle.processedBlob,
+        createdAt,
+      });
+
+      garmentsToSave.push(
+        createGarment(
+          {
+            ...bundle.input,
+            originalImageBlobId: origBlobId,
+            processedImageBlobId: procBlobId,
+            createdAt,
+          },
+          createdAt,
+        ),
+      );
+    }
+
+    await uow.blobs.putMany(blobRecords);
+    await uow.garments.putMany(garmentsToSave);
+    await get().refresh();
+    set({
+      notice:
+        garmentsToSave.length === 1
+          ? `"${garmentsToSave[0].name}" dolabına eklendi.`
+          : `${garmentsToSave.length} yeni parça dolabına eklendi.`,
+    });
+    return garmentsToSave;
+  },
+
+  async updateGarment(garment) {
+    const updated: Garment = {
+      ...garment,
+      updatedAt: new Date().toISOString(),
+    };
+    await uow.garments.put(updated);
+    await get().refresh();
+    set({ notice: `"${updated.name}" güncellendi.` });
+  },
+
+  async setLifecycleStatus(id, status, archiveReason) {
+    const current = get().garments.find((g) => g.id === id);
+    if (!current) return;
+    const nowIso = new Date().toISOString();
+    const updated: Garment = {
+      ...current,
+      lifecycleStatus: status,
+      archiveReason: status === 'archived' ? archiveReason ?? 'seasonal_store' : undefined,
+      cullTrialStartedAt: status === 'try_30_days' ? nowIso : current.cullTrialStartedAt,
+      updatedAt: nowIso,
+    };
+    await uow.garments.put(updated);
+    await get().refresh();
+    const msg =
+      status === 'archived'
+        ? `"${updated.name}" arşive taşındı (geri alınabilir).`
+        : status === 'active'
+          ? `"${updated.name}" aktif dolaba geri alındı.`
+          : `"${updated.name}" durumu güncellendi.`;
+    set({ notice: msg });
+  },
+
+  async toggleFavorite(id) {
+    const current = get().garments.find((g) => g.id === id);
+    if (!current) return;
+    const updated: Garment = {
+      ...current,
+      isFavorite: !current.isFavorite,
+      updatedAt: new Date().toISOString(),
+    };
+    await uow.garments.put(updated);
+    await get().refresh();
+  },
+
+  async deleteGarment(id) {
+    const current = get().garments.find((g) => g.id === id);
+    if (!current) return;
+
+    const all = get().garments;
+    const otherBlobIds = new Set<string>();
+    for (const g of all) {
+      if (g.id === id) continue;
+      otherBlobIds.add(g.originalImageBlobId);
+      otherBlobIds.add(g.processedImageBlobId);
+      if (g.alphaMaskBlobId) otherBlobIds.add(g.alphaMaskBlobId);
+    }
+
+    const blobIdsToDelete: string[] = [];
+    for (const blobId of [current.originalImageBlobId, current.processedImageBlobId, current.alphaMaskBlobId]) {
+      if (blobId && !otherBlobIds.has(blobId)) {
+        blobIdsToDelete.push(blobId);
+        blobUrlCache.invalidate(blobId);
+      }
+    }
+
+    await uow.garments.delete(id);
+    await uow.blobs.deleteMany(blobIdsToDelete);
+    await get().refresh();
+    set({ notice: `"${current.name}" kalıcı olarak silindi.` });
+  },
+
+  async exportBackup() {
+    const result = await backupAdapter.exportBackup();
+    set({ notice: `Tam yedek hazırlandı: ${result.filename}` });
+    return result;
+  },
+
+  async inspectBackup(file) {
+    return backupAdapter.inspectBackup(file);
+  },
+
+  async importBackup(file, mode) {
+    blobUrlCache.clear();
+    const summary = await backupAdapter.importBackup(file, mode);
+    await get().refresh();
+    set({
+      notice:
+        mode === 'replace'
+          ? `Yedek geri yüklendi: ${summary.garmentsImported} parça, ${summary.blobsImported} görsel.`
+          : `Yedek birleştirildi: ${summary.garmentsImported} parça işlendi.`,
+    });
+    return summary;
+  },
+
+  async removeSeedItems() {
+    const removed = await removeSeedCatalog(uow);
+    blobUrlCache.clear();
+    await get().refresh();
+    set({ notice: `${removed} örnek katalog parçası kaldırıldı.` });
+    return removed;
+  },
+
+  async reloadSeedItems() {
+    const added = await reseedCatalog(uow);
+    await get().refresh();
+    set({ notice: `${added.length} parçalık örnek katalog yeniden yüklendi.` });
+    return added.length;
+  },
+
+  async resetAllData() {
+    blobUrlCache.clear();
+    await uow.clearAll({ preserveMeta: false });
+    await uow.meta.set(SEED_CATALOG_DISMISSED_KEY, 'true');
+    await get().refresh();
+    set({ notice: 'Tüm yerel veriler ve fotoğraflar temizlendi.' });
+  },
+}));

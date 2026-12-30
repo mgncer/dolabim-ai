@@ -1,0 +1,11 @@
+# Home directory dotfiles & system folders
+.*
+!.gitignore
+upload/
+
+# Build & dependencies
+node_modules/
+dist/
+coverage/
+*.local
+*.log
