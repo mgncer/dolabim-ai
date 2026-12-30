@@ -18,6 +18,7 @@ export function buildWearLogSignature(
   scenario: ScenarioTag,
   garmentIds: readonly string[],
 ): string {
-  const uniqueSorted = Array.from(new Set(garmentIds)).sort().join(',');
-  return `${date}::${scenario}::${uniqueSorted}`;
+  const normalizedScenario = scenario.trim().toLocaleLowerCase('tr-TR');
+  const uniqueSorted = Array.from(new Set(garmentIds.filter(Boolean))).sort().join(',');
+  return `${date}::${normalizedScenario}::${uniqueSorted}`;
 }

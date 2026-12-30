@@ -33,7 +33,7 @@ Bu dosya fazlar arası mimari kararları, kütüphane lisanslarını, test sonu�
 | **Faz 0** | ✅ Tamamlandı | Ortam denetimi ve `docs/design-v1.md` onaylandı |
 | **Faz 1** | ✅ Tamamlandı | Proje iskeleti, `src/core/`, IndexedDB + `.dolabim.zip` yedek, 12 parçalık şeffaf PNG katalog, Dolap & toplu yükleme UI |
 | **Faz 2** | ✅ Tamamlandı | Web Worker ONNX (`onnxruntime-web`) yerel arka plan silme, Cache API önbellek, Sil/Geri Getir maske fırçası, döndürme/kırpma, karşılaştırma perdesi |
-| **Faz 3** | ⏳ Bekliyor | Tek beyaz tuval Kombin Stüdyosu, Giydim günlüğü, Analiz ve mevsim-duyarlı Eleme/Arşiv |
+| **Faz 3** | ✅ Tamamlandı | Tek beyaz tuval Kombin Stüdyosu (5+ katman, 3 şablon, PNG export), Giydim günlüğü, Analiz ve mevsim-duyarlı Eleme/Arşiv |
 | **Faz 4** | ⏳ Bekliyor | Stil & Vücut Profili, Açıklanabilir Stil Motoru, Boşluk/İhtiyaç Analizi, PWA ve son test |
 
 ## Faz 1 Doğrulama Notları
@@ -62,4 +62,15 @@ Bu dosya fazlar arası mimari kararları, kütüphane lisanslarını, test sonu�
   - `Profil` -> `Yerel AI Segmentasyon Modelleri (Cache API)` altında **`Önbellekte (4.36 MB)`** doğrulandı.
   - `Geri al` (Undo), `Perde Karşılaştır` + `Koyu` zemin, `Yan Yana`, döndürme + kaydet + `Orijinali Göster` ve mobil `390×844` taşmasızlık doğrulandı.
 - **Bağımsız Kod İncelemesi (`Phase 2 Code Reviewer`):** Tüm Yüksek/Orta bulgular giderildi (`CutoutStudioDialog` async yarış koruması, `Escape` kilidi, negatif açı modülü, `Undo/Redo` kırpma senkronizasyonu, `aspectRatio` kırpma/fırça koordinat hizalaması, `BatchUploadDialog` iptal + Object URL sızıntı koruması, worker tensör `.dispose()` + `webGpuFailed` kalıcılığı, `saveGarmentCutout` URL iptal zamanlaması ve `GarmentDetailDialog` kaydedilmemiş form koruması).
+
+## Faz 3 Doğrulama Notları
+
+- **Yeni Çekirdek Servisleri (`src/core/services/`):** `canvasLayoutEngine.ts` (kaban > ceket > üst/pantolon > ayakkabı/aksesuar göreli ölçekleri, `vertical_editorial`, `magazine_flatlay`, `winter_layered` şablonları), `wearLogRules.ts` (tr-TR normalize edilmiş çift kayıt engeli, aynı gün farklı senaryoya izin, giyim başı maliyet, unutulan/çeşitlilik analizi) ve `cullingEngine.ts` (UTC güvenli mevsim hesabı, kışlık parçanın yazın aday olmaması, özel gün parçaları için 48 haftalık yıllık ayrı değerlendirme, `try_30_days` mükerrer listeleme engeli ve dürüst yetersiz veri koruması).
+- **Yeni Arayüz & Adaptör:** `outfitCanvasExporter.ts` (`1200×1600` beyaz `#FFFFFF` Canvas PNG dışa aktarma), `StudioView.tsx` + `SilhouetteGuideSvg.tsx` (kutusuz şeffaf katmanlar, sürükle-bırak, ölçek/döndürme/z-order, 20 adımlı Undo/Redo, isteğe bağlı *"Temsili Oran Rehberi — Sanal Giydirme Değildir"*, 3+ kayıtlı kombin galerisi), `AnalyticsView.tsx` (`Giydim`, `Analiz`, `Sadeleştirme`, `İlk Gün Hızlı Tarama` ve geri alınabilir `Tut / 30 Gün Dene / Bağışla / Sat` kararları).
+- **Otomatik Doğrulama:** `pnpm typecheck` 0 hata, `pnpm test` **9/9 dosya, 23/23 test geçti** (`canvasLayoutEngine`, `wearLogRules`, `cullingEngine`, `coreIsolation` dahil), `pnpm build` **2.92 s** temiz üretim derlemesi.
+- **Canlı Tarayıcı Doğrulaması (`http://127.0.0.1:5173`):**
+  - Masaüstü (`1440×900`): 5 katmanlı beyaz tuval (`Devetüyü Kaban`, `Jakar Triko`, `Beyaz Tişört`, `Taş Chino`, `Kahve Loafer`), `Oran Rehberi` etiketi, 3 kayıtlı kombin (`Kış Tiyatro Katmanlı`, `Ofis Smart Casual`, `Hafta Sonu Rahat`), çift kayıt engeli uyarısı, aynı gün farklı senaryo (`Giydim (2)`), `Analiz` KPI'ları, dürüst `Yetersiz mevsimsel veri` notice (`Mevsim dışı 3 parça korunuyor`, 0 yapay aday), `İlk Gün Hızlı Tarama` modalı ve sayfa yenileme kalıcılığı doğrulandı.
+  - Mobil (`390×844`): 5 katmanlı tuval ve `Analiz` alt sekmeleri yatay taşma ve kesilen buton olmadan doğrulandı (`0` taşan buton).
+  - Son cila: `AppShell.tsx` faz etiketi `Faz 3 · v0.3` olarak güncellendi, `AnalyticsView.tsx` çift dış kenar boşluğu giderildi ve `BlobUrlCache` uçuş-içi geçersizleştirme yarışı düzeltildi.
+
 

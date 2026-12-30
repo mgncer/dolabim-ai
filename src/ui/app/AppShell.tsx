@@ -62,7 +62,7 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
         <div className="mt-auto pt-6 border-t border-[var(--border-hairline)] text-[11px] leading-relaxed text-[var(--ink-muted)]">
           Verileriniz yalnızca tarayıcınızdaki <strong>IndexedDB</strong> alanında saklanır.
           <br />
-          Faz 1 · v0.1
+          Faz 3 · v0.3
         </div>
       </aside>
 
@@ -74,7 +74,7 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
             Dolabım AI
           </span>
           <span className="text-[11px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">
-            Faz 1
+            Faz 3
           </span>
         </header>
 

@@ -9,13 +9,25 @@ import {
   type Garment,
   type GarmentColorKey,
   type LifecycleStatus,
+  type ScenarioTag,
 } from '../../core/domain/garment.ts';
+import type { Outfit } from '../../core/domain/outfit.ts';
+import { createDefaultUserProfile, type UserStyleProfile } from '../../core/domain/profile.ts';
+import type { WearLog } from '../../core/domain/wearLog.ts';
 import type { BackupExportResult, BackupImportSummary } from '../../core/ports/backupPort.ts';
 import type { BlobRecord } from '../../core/ports/repositories.ts';
+import {
+  applyCullingDecision as applyCullingDecisionToGarment,
+  type CullingDecision,
+} from '../../core/services/cullingEngine.ts';
 import {
   INITIAL_WARDROBE_FILTER,
   type WardrobeFilterState,
 } from '../../core/services/wardrobeFilter.ts';
+import {
+  checkWearLogDuplicate,
+  createWearLogEntry,
+} from '../../core/services/wearLogRules.ts';
 import { BlobUrlCache } from '../../adapters/storage/blobUrlCache.ts';
 import {
   removeSeedCatalog,
@@ -49,6 +61,28 @@ export interface SaveGarmentCutoutInput {
   primaryColorHex?: string;
 }
 
+export interface SaveOutfitInput {
+  outfit: Omit<Outfit, 'createdAt' | 'updatedAt'> & { createdAt?: string };
+  previewBlob?: Blob;
+}
+
+export interface LogWearInput {
+  id?: string;
+  date: string;
+  scenario: ScenarioTag;
+  outfitId?: string;
+  garmentIds: readonly string[];
+  notes?: string;
+}
+
+export interface LogWearResult {
+  ok: boolean;
+  duplicate?: boolean;
+  conflictingLog?: WearLog;
+  savedLog?: WearLog;
+  message?: string;
+}
+
 const EMPTY_SUMMARY: StorageSummary = {
   garmentCount: 0,
   activeCount: 0,
@@ -64,6 +98,9 @@ interface WardrobeStoreState {
   loading: boolean;
   error: string | null;
   garments: Garment[];
+  outfits: Outfit[];
+  wearLogs: WearLog[];
+  profile: UserStyleProfile;
   storageSummary: StorageSummary;
   filter: WardrobeFilterState;
   notice: string | null;
@@ -79,8 +116,17 @@ interface WardrobeStoreState {
   updateGarment: (garment: Garment) => Promise<void>;
   saveGarmentCutout: (id: string, payload: SaveGarmentCutoutInput) => Promise<void>;
   setLifecycleStatus: (id: string, status: LifecycleStatus, archiveReason?: ArchiveReason) => Promise<void>;
+  applyCullingDecision: (id: string, decision: CullingDecision) => Promise<void>;
   toggleFavorite: (id: string) => Promise<void>;
   deleteGarment: (id: string) => Promise<void>;
+
+  saveOutfit: (input: SaveOutfitInput) => Promise<Outfit>;
+  deleteOutfit: (id: string) => Promise<void>;
+  toggleOutfitFavorite: (id: string) => Promise<void>;
+
+  logWear: (input: LogWearInput) => Promise<LogWearResult>;
+  deleteWearLog: (id: string) => Promise<void>;
+  updateCullingThresholds: (minWeeksInSeason: number, maxWearsToFlag: number) => Promise<void>;
 
   exportBackup: () => Promise<BackupExportResult>;
   inspectBackup: (file: File) => Promise<{ valid: boolean; errors: string[]; manifest?: BackupManifest }>;
@@ -102,6 +148,9 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
   loading: false,
   error: null,
   garments: [],
+  outfits: [],
+  wearLogs: [],
+  profile: createDefaultUserProfile(),
   storageSummary: EMPTY_SUMMARY,
   filter: { ...INITIAL_WARDROBE_FILTER },
   notice: null,
@@ -111,14 +160,21 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const seeded = await seedCatalogIfNeeded(uow);
-      const [garments, storageSummary] = await Promise.all([
+      const [garments, outfits, wearLogs, loadedProfile, storageSummary] = await Promise.all([
         uow.garments.getAll(),
+        uow.outfits.getAll(),
+        uow.wearLogs.getAll(),
+        uow.profile.get(),
         uow.getStorageSummary(),
       ]);
+      const profile = loadedProfile ?? createDefaultUserProfile();
       set({
         initialized: true,
         loading: false,
         garments,
+        outfits: outfits.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+        wearLogs: wearLogs.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)),
+        profile,
         storageSummary,
         notice: seeded ? '12 parçalık başlangıç erkek gardırop kataloğu yüklendi.' : null,
       });
@@ -132,11 +188,20 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
   },
 
   async refresh() {
-    const [garments, storageSummary] = await Promise.all([
+    const [garments, outfits, wearLogs, loadedProfile, storageSummary] = await Promise.all([
       uow.garments.getAll(),
+      uow.outfits.getAll(),
+      uow.wearLogs.getAll(),
+      uow.profile.get(),
       uow.getStorageSummary(),
     ]);
-    set({ garments, storageSummary });
+    set({
+      garments,
+      outfits: outfits.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+      wearLogs: wearLogs.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)),
+      profile: loadedProfile ?? get().profile,
+      storageSummary,
+    });
   },
 
   setFilter(partial) {
@@ -354,6 +419,179 @@ export const useWardrobeStore = create<WardrobeStoreState>((set, get) => ({
     await uow.blobs.deleteMany(blobIdsToDelete);
     await get().refresh();
     set({ notice: `"${current.name}" kalıcı olarak silindi.` });
+  },
+
+  async applyCullingDecision(id, decision) {
+    const current = get().garments.find((g) => g.id === id);
+    if (!current) return;
+    const updated = applyCullingDecisionToGarment(current, decision);
+    await uow.garments.put(updated);
+    await get().refresh();
+    const msg =
+      decision === 'keep'
+        ? `"${updated.name}" aktif dolapta tutuldu.`
+        : decision === 'try_30_days'
+          ? `"${updated.name}" 30 gün denemeye alındı.`
+          : decision === 'donate'
+            ? `"${updated.name}" Bağışla notuyla arşive taşındı (geri alınabilir).`
+            : `"${updated.name}" Sat notuyla arşive taşındı (geri alınabilir).`;
+    set({ notice: msg });
+  },
+
+  async saveOutfit({ outfit, previewBlob }) {
+    const nowIso = new Date().toISOString();
+    const initialExisting = get().outfits.find((o) => o.id === outfit.id);
+    let previewBlobId = outfit.previewBlobId ?? initialExisting?.previewBlobId;
+    let oldPreviewToRemove: string | undefined;
+
+    if (previewBlob) {
+      const nextPreviewId = makeBlobId('outfit_prev');
+      await uow.blobs.put({
+        id: nextPreviewId,
+        mimeType: previewBlob.type || 'image/png',
+        sizeBytes: previewBlob.size,
+        data: previewBlob,
+        createdAt: nowIso,
+      });
+      const latestExisting = await uow.outfits.getById(outfit.id);
+      const prevId = latestExisting?.previewBlobId ?? previewBlobId;
+      if (prevId && prevId !== nextPreviewId) {
+        oldPreviewToRemove = prevId;
+      }
+      previewBlobId = nextPreviewId;
+    }
+
+    const latestForMeta = await uow.outfits.getById(outfit.id);
+    const saved: Outfit = {
+      ...outfit,
+      previewBlobId,
+      createdAt: outfit.createdAt ?? latestForMeta?.createdAt ?? initialExisting?.createdAt ?? nowIso,
+      updatedAt: nowIso,
+    };
+
+    await uow.outfits.put(saved);
+    if (oldPreviewToRemove) {
+      await uow.blobs.delete(oldPreviewToRemove);
+    }
+    await get().refresh();
+    if (oldPreviewToRemove) {
+      blobUrlCache.invalidate(oldPreviewToRemove);
+    }
+    set({
+      notice: latestForMeta
+        ? `"${saved.name}" kombini güncellendi.`
+        : `"${saved.name}" kombini kaydedildi.`,
+    });
+    return saved;
+  },
+
+  async deleteOutfit(id) {
+    const current = get().outfits.find((o) => o.id === id);
+    if (!current) return;
+    await uow.outfits.delete(id);
+    if (current.previewBlobId) {
+      await uow.blobs.delete(current.previewBlobId);
+    }
+    await get().refresh();
+    if (current.previewBlobId) {
+      blobUrlCache.invalidate(current.previewBlobId);
+    }
+    set({ notice: `"${current.name}" kombini silindi.` });
+  },
+
+  async toggleOutfitFavorite(id) {
+    const current = get().outfits.find((o) => o.id === id);
+    if (!current) return;
+    const updated: Outfit = {
+      ...current,
+      isFavorite: !current.isFavorite,
+      updatedAt: new Date().toISOString(),
+    };
+    await uow.outfits.put(updated);
+    await get().refresh();
+  },
+
+  async logWear(input) {
+    try {
+      const existingLogs = await uow.wearLogs.getAll();
+      const existingEntry = input.id ? existingLogs.find((l) => l.id === input.id) : undefined;
+      const dup = checkWearLogDuplicate(
+        existingLogs,
+        input.date,
+        input.scenario,
+        input.garmentIds,
+        input.id,
+      );
+      if (dup.isDuplicate) {
+        return {
+          ok: false,
+          duplicate: true,
+          conflictingLog: dup.conflictingLog,
+          message: dup.message,
+        };
+      }
+
+      const entry = createWearLogEntry({
+        id: input.id,
+        date: input.date,
+        scenario: input.scenario,
+        outfitId: input.outfitId,
+        garmentIds: input.garmentIds,
+        notes: input.notes,
+        nowIso: existingEntry?.createdAt,
+      });
+      await uow.wearLogs.put(entry);
+      await get().refresh();
+      set({
+        notice: input.id
+          ? 'Giyim kaydı güncellendi.'
+          : 'Giyim kaydı eklendi.',
+      });
+      return { ok: true, savedLog: entry };
+    } catch (err) {
+      if (err instanceof Error && err.name === 'ConstraintError') {
+        const latestLogs = await uow.wearLogs.getAll();
+        const dup = checkWearLogDuplicate(
+          latestLogs,
+          input.date,
+          input.scenario,
+          input.garmentIds,
+          input.id,
+        );
+        return {
+          ok: false,
+          duplicate: true,
+          conflictingLog: dup.conflictingLog,
+          message:
+            dup.message ??
+            'Bu kombini bu tarihte ve senaryoda zaten kaydettiniz. Mevcut kaydı düzenleyebilirsiniz.',
+        };
+      }
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : 'Giyim kaydı kaydedilemedi.',
+      };
+    }
+  },
+
+  async deleteWearLog(id) {
+    await uow.wearLogs.delete(id);
+    await get().refresh();
+    set({ notice: 'Giyim kaydı silindi.' });
+  },
+
+  async updateCullingThresholds(minWeeksInSeason, maxWearsToFlag) {
+    const nextProfile: UserStyleProfile = {
+      ...get().profile,
+      cullingThresholds: {
+        minWeeksInSeason: Math.max(1, Math.min(52, Math.round(minWeeksInSeason))),
+        maxWearsToFlag: Math.max(0, Math.min(20, Math.round(maxWearsToFlag))),
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    await uow.profile.put(nextProfile);
+    await get().refresh();
+    set({ notice: 'Sadeleştirme eşikleri güncellendi.' });
   },
 
   async exportBackup() {
