@@ -33,6 +33,21 @@ const LIFECYCLE_TABS: ReadonlyArray<{ key: LifecycleStatus | 'all'; label: strin
   { key: 'all', label: 'Tümü' },
 ];
 
+const LIFECYCLE_EMPTY: Partial<Record<LifecycleStatus | 'all', { title: string; body: string }>> = {
+  cull_candidate: {
+    title: 'Elenmeye aday parça yok',
+    body: 'Parçalarınız yeterince giyildikçe Analiz → Sadeleştirme bölümü gereksiz olanları burada önerir.',
+  },
+  try_30_days: {
+    title: '30 gün denenen parça yok',
+    body: 'Analiz → Sadeleştirme’de bir parça için “30 Gün Dene” seçtiğinizde burada görünür.',
+  },
+  archived: {
+    title: 'Arşivde parça yok',
+    body: 'Bağışladığınız veya sattığınız parçalar silinmeden burada saklanır ve geri getirilebilir.',
+  },
+};
+
 export const WardrobeView: React.FC = () => {
   const garments = useWardrobeStore((s) => s.garments);
   const filter = useWardrobeStore((s) => s.filter);
@@ -61,6 +76,8 @@ export const WardrobeView: React.FC = () => {
     filter.color !== 'all' ||
     filter.season !== 'all' ||
     filter.favoritesOnly;
+
+  const lifecycleEmpty = hasActiveFacetFilter ? undefined : LIFECYCLE_EMPTY[filter.lifecycleStatus];
 
   return (
     <div className="flex flex-col gap-6 pb-10">
@@ -91,7 +108,7 @@ export const WardrobeView: React.FC = () => {
       </header>
 
       {/* Durum Sekmeleri */}
-      <nav aria-label="Gardırop durum sekmeleri" className="flex items-center gap-5 overflow-x-auto no-scrollbar border-b border-[var(--border-hairline)]">
+      <nav aria-label="Gardırop durum sekmeleri" className="flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar border-b border-[var(--border-hairline)] max-sm:[mask-image:linear-gradient(to_right,black_88%,transparent)]">
         {LIFECYCLE_TABS.map((tab) => {
           const active = filter.lifecycleStatus === tab.key;
           return (
@@ -132,7 +149,7 @@ export const WardrobeView: React.FC = () => {
           />
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 max-lg:[mask-image:linear-gradient(to_right,black_90%,transparent)]">
           <select
             aria-label="Kategori filtresi"
             value={filter.category}
@@ -219,15 +236,19 @@ export const WardrobeView: React.FC = () => {
             <h2 className="font-editorial text-xl text-[var(--ink-primary)]">
               {garments.length === 0
                 ? 'Dolabınızda henüz parça yok'
-                : 'Bu filtrelerle eşleşen parça bulunamadı'}
+                : lifecycleEmpty
+                  ? lifecycleEmpty.title
+                  : 'Bu filtrelerle eşleşen parça bulunamadı'}
             </h2>
             <p className="mt-1.5 text-sm text-[var(--ink-muted)] max-w-md mx-auto">
               {garments.length === 0
                 ? 'Fotoğraf ekleyerek dijital gardırobunuzu oluşturmaya başlayabilir veya Profil sekmesinden 12 parçalık örnek kataloğu yükleyebilirsiniz.'
-                : 'Arama metnini veya seçili filtreleri temizleyerek diğer parçalarınızı görebilirsiniz.'}
+                : lifecycleEmpty
+                  ? lifecycleEmpty.body
+                  : 'Arama metnini veya seçili filtreleri temizleyerek diğer parçalarınızı görebilirsiniz.'}
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-              {garments.length > 0 && (
+              {garments.length > 0 && !lifecycleEmpty && (
                 <button
                   type="button"
                   onClick={resetFilters}

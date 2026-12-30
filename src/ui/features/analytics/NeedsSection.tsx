@@ -403,7 +403,7 @@ export const NeedsSection: React.FC = () => {
                 İhtiyaç listeniz şu an boş
               </p>
               <p className="mt-1.5 text-sm text-[var(--ink-secondary)] max-w-md mx-auto">
-                Yukarıdaki boşluk analizinden onayladığınız bir eksiği ekleyebilir veya sol formdan kendi notunuzu oluşturabilirsiniz.
+                Yukarıdaki boşluk analizinden onayladığınız bir eksiği ekleyebilir veya giriş formundan kendi notunuzu oluşturabilirsiniz.
               </p>
             </div>
           ) : (

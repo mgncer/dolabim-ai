@@ -38,6 +38,17 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
     };
   }, []);
 
+  // Bildirimler 6 sn sonra kendiliğinden kapanır ve sekme değişince temizlenir.
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = window.setTimeout(clearNotice, 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice, clearNotice]);
+
+  useEffect(() => {
+    clearNotice();
+  }, [activeTab, clearNotice]);
+
   return (
     <div className="min-h-dvh bg-[var(--bg-canvas-editorial)] text-[var(--ink-primary)] flex">
       {/* Masaüstü Sol Editoryal Navigasyon */}
@@ -115,7 +126,7 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
                   type="button"
                   onClick={clearError}
                   aria-label="Hata mesajını kapat"
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-black/5 cursor-pointer"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md hover:bg-black/5 cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -133,7 +144,7 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
                   type="button"
                   onClick={clearNotice}
                   aria-label="Bildirimi kapat"
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[#F3F1EC] cursor-pointer"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[#F3F1EC] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>

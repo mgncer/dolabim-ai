@@ -609,7 +609,7 @@ export const CutoutStudioDialog: React.FC<CutoutStudioDialogProps> = ({
   return (
     <EditorialDialog
       open={open}
-      title={`Görsel Atölyesi — ${title}`}
+      title={`Kesim Stüdyosu — ${title}`}
       subtitle="Yerel AI arka plan silme · Tahribatsız Sil/Geri Getir fırçası · Orijinal fotoğraf korunur"
       onClose={safeClose}
       maxWidthClass="max-w-5xl"

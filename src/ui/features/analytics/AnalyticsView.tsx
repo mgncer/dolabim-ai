@@ -689,7 +689,7 @@ export const AnalyticsView: React.FC = () => {
                   Henüz giyim kaydı yok
                 </p>
                 <p className="mt-1.5 text-sm text-[var(--ink-secondary)] max-w-md mx-auto">
-                  Bugün giydiğiniz kombini veya tek bir parçayı sol formdan kaydederek gerçek kullanım analizini başlatabilirsiniz.
+                  Bugün giydiğiniz kombini veya tek bir parçayı giriş formundan kaydederek gerçek kullanım analizini başlatabilirsiniz.
                 </p>
               </div>
             ) : (
@@ -990,13 +990,19 @@ export const AnalyticsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => prefillSingleGarmentLog(stat.garment.id)}
-                      className="min-h-9 shrink-0 rounded-md border border-[var(--border-hairline)] px-2.5 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[#F3F1EC] cursor-pointer"
+                      className="min-h-11 shrink-0 rounded-md border border-[var(--border-hairline)] px-2.5 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[#F3F1EC] cursor-pointer"
                     >
-                      Kaydet
+                      Giydim
                     </button>
                   </div>
                 ))}
               </div>
+            )}
+            {analytics.forgotten.length > 9 && (
+              <p className="mt-3 text-xs text-[var(--ink-muted)]">
+                İlk 9 parça gösteriliyor; kalan {analytics.forgotten.length - 9} parçayı
+                Sadeleştirme sekmesinde görebilirsiniz.
+              </p>
             )}
           </div>
 

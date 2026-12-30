@@ -13,3 +13,5 @@ coverage/
 public/ort/
 *.local
 *.log
+
+mgncer/

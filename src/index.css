@@ -133,3 +133,13 @@ dialog::backdrop {
 .safe-bottom {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
+
+/* Dokunmatik cihazlarda tüm etkileşimli öğeler en az 44px (WCAG 2.5.5 / Apple HIG) */
+@media (pointer: coarse) {
+  button:not(.tap-auto),
+  select,
+  [role='switch'],
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']) {
+    min-height: 44px;
+  }
+}
