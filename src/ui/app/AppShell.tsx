@@ -133,27 +133,27 @@ export const AppShell: React.FC<AppShellProps> = ({ activeTab, onSelectTab, chil
               </div>
             )}
 
-            {notice && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="mb-5 flex items-center justify-between gap-3 rounded-lg border border-[var(--border-hairline)] bg-white px-4 py-3 text-sm text-[var(--ink-primary)]"
-              >
-                <span>{notice}</span>
-                <button
-                  type="button"
-                  onClick={clearNotice}
-                  aria-label="Bildirimi kapat"
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[#F3F1EC] cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            )}
-
             {children}
           </div>
         </main>
+
+        {notice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-[72px] lg:bottom-6 right-4 left-4 sm:left-auto sm:max-w-md z-40 flex items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-white/98 backdrop-blur-xs px-4 py-2.5 text-sm text-[var(--ink-primary)] shadow-[0_12px_32px_-12px_rgba(24,24,27,0.22)]"
+          >
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={clearNotice}
+              aria-label="Bildirimi kapat"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[#F3F1EC] cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
 
         {/* Mobil Sabit Alt Gezinme Çubuğu */}
         <nav

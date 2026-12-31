@@ -108,6 +108,7 @@ export const WeatherBar: React.FC<WeatherBarProps> = ({ compact = false }) => {
           </button>
 
           <select
+            name="weatherCity"
             aria-label="Hava durumu için şehir seçin"
             value={matchedCityId}
             disabled={weatherLoading}
@@ -167,6 +168,7 @@ export const WeatherBar: React.FC<WeatherBarProps> = ({ compact = false }) => {
           <label className="flex items-center gap-2 flex-1 min-w-[170px]">
             <span className="text-[var(--ink-secondary)] shrink-0">Sıcaklık:</span>
             <input
+              name="manualWeatherTemp"
               type="range"
               min={-10}
               max={42}
@@ -181,6 +183,7 @@ export const WeatherBar: React.FC<WeatherBarProps> = ({ compact = false }) => {
 
           <label className="inline-flex items-center gap-1.5 cursor-pointer text-[var(--ink-primary)]">
             <input
+              name="manualWeatherRain"
               type="checkbox"
               checked={manualRain}
               onChange={(e) => setManualRain(e.target.checked)}

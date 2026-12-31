@@ -226,7 +226,7 @@ export const TodayQuickPickCard: React.FC<TodayQuickPickCardProps> = ({
                       <div className="h-20 w-full flex items-center justify-center">
                         <BlobImage
                           blobId={g.processedImageBlobId}
-                          alt={g.name}
+                          alt=""
                           className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform"
                         />
                       </div>

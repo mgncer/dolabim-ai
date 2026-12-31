@@ -5,9 +5,17 @@ interface BlobImageProps {
   blobId: string;
   alt: string;
   className?: string;
+  width?: number;
+  height?: number;
 }
 
-export const BlobImage: React.FC<BlobImageProps> = ({ blobId, alt, className = '' }) => {
+export const BlobImage: React.FC<BlobImageProps> = ({
+  blobId,
+  alt,
+  className = '',
+  width = 300,
+  height = 400,
+}) => {
   const [url, setUrl] = useState<string | null>(() => blobUrlCache.getCached(blobId) ?? null);
   const [failed, setFailed] = useState(false);
 
@@ -44,7 +52,7 @@ export const BlobImage: React.FC<BlobImageProps> = ({ blobId, alt, className = '
     return (
       <div
         role="img"
-        aria-label={alt}
+        aria-label={alt || 'Görsel bulunamadı'}
         className={`flex items-center justify-center bg-[#F3F1EC] text-[11px] text-[var(--ink-muted)] text-center px-2 ${className}`}
       >
         Görsel bulunamadı
@@ -65,6 +73,8 @@ export const BlobImage: React.FC<BlobImageProps> = ({ blobId, alt, className = '
     <img
       src={url}
       alt={alt}
+      width={width}
+      height={height}
       loading="lazy"
       decoding="async"
       className={className}

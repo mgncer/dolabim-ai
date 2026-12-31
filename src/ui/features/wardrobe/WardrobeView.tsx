@@ -135,13 +135,23 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
         </button>
       </header>
 
-      {!loading && garments.length > 0 && (
+      {loading ? (
+        <div
+          aria-hidden="true"
+          className="min-h-[388px] rounded-xl border border-[var(--border-hairline)] bg-white p-4 sm:p-5 flex flex-col gap-4"
+        >
+          <div className="h-9 w-56 animate-pulse rounded-lg bg-[#F2F0EB]" />
+          <div className="h-16 w-full animate-pulse rounded-xl bg-[#F5F3EE]" />
+          <div className="h-10 w-72 animate-pulse rounded-full bg-[#F2F0EB]" />
+          <div className="flex-1 min-h-[180px] animate-pulse rounded-xl bg-[#F5F3EE]" />
+        </div>
+      ) : garments.length > 0 ? (
         <TodayQuickPickCard
           onOpenGarment={(g) => setSelectedGarmentId(g.id)}
           onOpenStudio={() => onOpenStudio?.()}
           onOpenAdvisor={() => onOpenAdvisor?.()}
         />
-      )}
+      ) : null}
 
       {/* Durum Sekmeleri */}
       <nav aria-label="Gardırop durum sekmeleri" className="flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar border-b border-[var(--border-hairline)] max-sm:[mask-image:linear-gradient(to_right,black_88%,transparent)]">
@@ -176,6 +186,8 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
         <div className="relative flex-1 min-w-0">
           <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--ink-muted)]" />
           <input
+            id="wardrobe-search"
+            name="wardrobeSearch"
             type="search"
             value={filter.query}
             onChange={(e) => setFilter({ query: e.target.value })}
@@ -187,6 +199,8 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
 
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 max-lg:[mask-image:linear-gradient(to_right,black_90%,transparent)]">
           <select
+            id="wardrobe-category"
+            name="wardrobeCategory"
             aria-label="Kategori filtresi"
             value={filter.category}
             onChange={(e) => setFilter({ category: e.target.value as GarmentCategory | 'all' })}
@@ -201,6 +215,8 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
           </select>
 
           <select
+            id="wardrobe-season"
+            name="wardrobeSeason"
             aria-label="Mevsim filtresi"
             value={filter.season}
             onChange={(e) => setFilter({ season: e.target.value as SeasonTag | 'all' })}
@@ -215,6 +231,8 @@ export const WardrobeView: React.FC<WardrobeViewProps> = ({
           </select>
 
           <select
+            id="wardrobe-color"
+            name="wardrobeColor"
             aria-label="Renk filtresi"
             value={filter.color}
             onChange={(e) => setFilter({ color: e.target.value as GarmentColorKey | 'all' })}

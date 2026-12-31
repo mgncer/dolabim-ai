@@ -1,4 +1,4 @@
-const APP_CACHE = 'dolabim-app-shell-v1.2';
+const APP_CACHE = 'dolabim-app-shell-v1.2.1';
 const PROTECTED_CACHES = new Set([APP_CACHE, 'dolabim-ai-onnx-models-v1']);
 
 const SCOPE_PATH = new URL(self.registration.scope).pathname.replace(/\/$/, '');

@@ -621,7 +621,7 @@ export const StudioView: React.FC = () => {
                     <div className="aspect-[3/4] w-full flex items-center justify-center bg-white">
                       <BlobImage
                         blobId={g.processedImageBlobId}
-                        alt={g.name}
+                        alt=""
                         className="max-h-full max-w-full object-contain"
                       />
                     </div>
@@ -1272,7 +1272,7 @@ export const StudioView: React.FC = () => {
                   <div className="aspect-[3/4] w-full flex items-center justify-center">
                     <BlobImage
                       blobId={g.processedImageBlobId}
-                      alt={g.name}
+                      alt=""
                       className="max-h-full max-w-full object-contain"
                     />
                   </div>
