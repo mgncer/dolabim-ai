@@ -104,5 +104,19 @@ Bu dosya fazlar arası mimari kararları, kütüphane lisanslarını, test sonu�
   - `src/core/ports/repositories.ts` (`WardrobeUnitOfWork`) uyumlu opsiyonel local-first Firebase adaptör iskeleti (`src/adapters/firebase/firebaseConfig.ts`, `src/adapters/firebase/firebaseSyncAdapter.ts`) ve `firestore-rules-author` ile üretilmiş sıkı kullanıcı-izole `firebase/firestore.rules` eklendi.
 - **Otomatik Doğrulama:** `pnpm typecheck` 0 hata, `pnpm test` **13/13 dosya, 33/33 test geçti** (yeni `estimateMaskAlignmentAngle` ve `firebaseSyncAdapter` testleri dahil), `pnpm build` **3.09 sn** hatasız.
 
-
-
+## v1.2 — Günlük Hava Durumu, Sıcaklık/Sıklık Tabanlı Kirlilik Tahmini, UX Cilası ve Canlı PWA Denetimi (Tamamlandı)
+- **Yeni Saf Çekirdek Servisler (`src/core/services/`):**
+  - `weatherRules.ts`: Hissedilen sıcaklık bandı (`freezing`..`hot`), yağış/rüzgâr/gece-gündüz farkı kuralları, Türkiye il koordinat hazır listesi ve kombin hava uyumu puanlayıcısı (`scoreOutfitForWeather`).
+  - `laundryEstimator.ts`: Erkek giyim kategori kapasiteleri (`top_tshirt` 1.4 .. `outerwear_coat` 16.0), giyilen günkü sıcaklık/ter yükü + yağış sıçrama yükü + açık renk hassasiyeti + ayakkabı üst üste giyim dinlendirme kuralıyla çalışan kirlilik & bakım tahmincisi (`Sepete Al` / `Yıkandı İşaretle`).
+  - `openMeteoAdapter.ts`: API anahtarsız ücretsiz Open-Meteo günlük hava durumu + GPS konum + çevrimdışı manuel hava seçimi adaptörü.
+- **Kullanıcı Odaklı Arayüz & UX Geliştirmeleri:**
+  - `OnboardingDialog.tsx` & `useInstallPrompt.ts`: 3 adımlı ilk açılış başlangıç rehberi + Chrome/Android yerel PWA yükleme tetikleyicisi ve iOS Safari `Paylaş -> Ana Ekrana Ekle` yönlendirmesi.
+  - `TodayQuickPickCard.tsx` & `WeatherBar.tsx`: `Dolap` üstünde canlı hava durumu destekli tek dokunuş **"Bugün Ne Giysem?"** öneri kartı ve yıkama/bakım bekleyen parçalar hızlı aksiyon şeridi.
+  - `StudioView.tsx`: Çoklu seçimli parça seçici (`Seçilenleri Ekle (N)`), boş tuvalden doğrudan parça ekleme çağrısı ve 2+ parça eklendiğinde otomatik oranlı yerleşim.
+  - `AdvisorView.tsx`: Canlı hava durumu puanlaması, kırpılmayan tam okunabilir ve tıklanabilir 2 sütunlu parça listesi, birleştirilmiş aktif filtre hapları.
+  - `CutoutStudioDialog.tsx` & `GarmentDetailDialog.tsx`: Mobilde üst üste binen `<dialog>` kaynaklı çift kaydırma çubuğu giderildi (`openDialogsDuringCutoutCount: 1`, `scrollableContainersInCutout: 1`); tüm arayüzdeki teknik terimler (`CIE LAB`, `ONNX`, `IndexedDB`) sadeleştirildi.
+- **Canlı Site (`https://mgncer.github.io/dolabim-ai/`) Chrome DevTools & Lighthouse Ölçümleri:**
+  - **Service Worker & Çevrimdışı Yenileme:** `swRegistered: true`, `swActiveState: "activated"`, `swControllerActive: true`, `dolabim-app-shell-v1.2.1` içinde **42 girdi** (`sw-assets.json` ile tüm tembel sekme JS paketleri dahil). `Offline` ağ emülasyonunda tam sayfa yenileme ve daha önce açılmamış `Stüdyo`/`Öneriler` sekmelerine çevrimdışı geçiş doğrulandı.
+  - **İlk Açılış JS Boyutu (Cold Load Wire Transfer):** Ana paket `134.88 kB` (`429.07 kB` decoded) + ilk açılış rehber parçaları `4.60 kB` = toplam **`139.48 kB` aktarılan JS** (CSS: `9.40 kB`).
+  - **Lighthouse & Core Web Vitals:** **Accessibility `100`**, **Best Practices `100`**, **SEO `100`** (hem Mobil hem Masaüstü); Performance Trace **LCP `516 ms`** (`TTFB 11 ms`), sayfa yükleme **CLS `0.01`**.
+- **Otomatik Doğrulama:** `pnpm typecheck` 0 hata, `pnpm test` **14/14 dosya, 36/36 test geçti**.
